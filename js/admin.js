@@ -4,15 +4,17 @@
   const PARTNER_PAYOUT_RATE = 3000;
 
   const STATUS_ITEMS = [
-    { key: 'all', label: 'Все' },
-    { key: 'in_work', label: 'В работе' },
-    { key: 'paid', label: 'Оплачено' },
-    { key: 'confirmed', label: 'Подтверждено' },
-    { key: 'unpaid', label: 'Не оплачено' },
-    { key: 'refund', label: 'Возврат' }
+    { value: 'all', label: 'Все', dotClass: '' },
+    { value: 'В работе', label: 'В работе', dotClass: 'in_work' },
+    { value: 'Оплачено', label: 'Оплачено', dotClass: 'paid' },
+    { value: 'Подтверждено', label: 'Подтверждено', dotClass: 'confirmed' },
+    { value: 'Не оплачено', label: 'Не оплачено', dotClass: 'unpaid' },
+    { value: 'Возврат', label: 'Возврат', dotClass: 'refund' }
   ];
 
-  const EDITABLE_STATUSES = STATUS_ITEMS.filter((item) => item.key !== 'all');
+  const EDITABLE_STATUSES = STATUS_ITEMS.filter((item) => item.value !== 'all');
+  const VALID_STATUSES = EDITABLE_STATUSES.map((item) => item.value);
+  const STATUS_DOT_MAP = Object.fromEntries(EDITABLE_STATUSES.map((item) => [item.value, item.dotClass]));
 
   // DOM-элементы
   const loginSection = document.getElementById('loginSection');
@@ -173,13 +175,15 @@
 
   // Форматирование и утилиты
   function normalizeStatus(rawStatus) {
-    const val = String(rawStatus || '').trim().toLowerCase();
-    if (val === 'в работе' || val === 'in_work' || val === 'new' || val === 'work') return 'in_work';
-    if (val === 'оплачено' || val === 'paid') return 'paid';
-    if (val === 'подтверждено' || val === 'confirmed') return 'confirmed';
-    if (val === 'не оплачено' || val === 'unpaid' || val === 'not_paid' || val === 'canceled' || val === 'cancelled') return 'unpaid';
-    if (val === 'возврат' || val === 'refund' || val === 'refunded') return 'refund';
-    return 'in_work';
+    const trimmed = String(rawStatus || '').trim();
+    if (VALID_STATUSES.includes(trimmed)) return trimmed;
+    const val = trimmed.replace(/^•\s*/, '').toLowerCase();
+    if (val === 'в работе' || val === 'in_work' || val === 'new' || val === 'work') return 'В работе';
+    if (val === 'оплачено' || val === 'paid') return 'Оплачено';
+    if (val === 'подтверждено' || val === 'confirmed') return 'Подтверждено';
+    if (val === 'не оплачено' || val === 'unpaid' || val === 'not_paid' || val === 'canceled' || val === 'cancelled') return 'Не оплачено';
+    if (val === 'возврат' || val === 'refund' || val === 'refunded') return 'Возврат';
+    return 'В работе';
   }
 
   function formatMoney(value) {
@@ -349,13 +353,13 @@
       const price = Number(lead.price);
       const validPrice = Number.isFinite(price) ? price : 0;
 
-      if (status === 'in_work') {
+      if (status === 'В работе') {
         inWorkCount += 1;
-      } else if (status === 'paid') {
+      } else if (status === 'Оплачено') {
         paidConfirmedCount += 1;
         revenue += validPrice;
         if (hasPromo) pendingPayoutCount += 1;
-      } else if (status === 'confirmed') {
+      } else if (status === 'Подтверждено') {
         paidConfirmedCount += 1;
         revenue += validPrice;
         if (hasPromo) confirmedPayoutCount += 1;
@@ -459,17 +463,17 @@
   function renderLeadStatusPills() {
     const counts = {
       all: state.leads.length,
-      in_work: 0,
-      paid: 0,
-      confirmed: 0,
-      unpaid: 0,
-      refund: 0
+      'В работе': 0,
+      'Оплачено': 0,
+      'Подтверждено': 0,
+      'Не оплачено': 0,
+      'Возврат': 0
     };
 
     state.leads.forEach((lead) => {
-      const key = normalizeStatus(lead.status);
-      if (Object.prototype.hasOwnProperty.call(counts, key)) {
-        counts[key] += 1;
+      const status = normalizeStatus(lead.status);
+      if (Object.prototype.hasOwnProperty.call(counts, status)) {
+        counts[status] += 1;
       }
     });
 
@@ -478,10 +482,10 @@
     STATUS_ITEMS.forEach((item) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'admin-filter-pill' + (state.statusFilter === item.key ? ' is-active' : '');
-      btn.textContent = `${item.label} (${counts[item.key] || 0})`;
+      btn.className = 'admin-filter-pill' + (state.statusFilter === item.value ? ' is-active' : '');
+      btn.textContent = `${item.label} (${counts[item.value] || 0})`;
       btn.addEventListener('click', () => {
-        state.statusFilter = item.key;
+        state.statusFilter = item.value;
         renderLeadStatusPills();
         renderLeadsTable();
       });
@@ -683,7 +687,7 @@
       statusControl.className = 'admin-status-control';
 
       const dot = document.createElement('span');
-      dot.className = 'admin-status-dot admin-status-dot--' + currentStatus;
+      dot.className = 'admin-status-dot admin-status-dot--' + (STATUS_DOT_MAP[currentStatus] || 'in_work');
 
       const statusSelect = document.createElement('select');
       statusSelect.className = 'admin-status-select';
@@ -691,14 +695,14 @@
 
       EDITABLE_STATUSES.forEach((item) => {
         const opt = document.createElement('option');
-        opt.value = item.key;
+        opt.value = item.value;
         opt.textContent = item.label;
         statusSelect.appendChild(opt);
       });
       statusSelect.value = currentStatus;
 
       statusSelect.addEventListener('change', () => {
-        dot.className = 'admin-status-dot admin-status-dot--' + statusSelect.value;
+        dot.className = 'admin-status-dot admin-status-dot--' + (STATUS_DOT_MAP[statusSelect.value] || 'in_work');
       });
 
       statusControl.appendChild(dot);
@@ -786,7 +790,7 @@
 
       saveBtn.addEventListener('click', async () => {
         if (!leadId) return;
-        const newStatus = statusSelect.value;
+        const newStatus = normalizeStatus(statusSelect.value);
         const newComment = commentInput.value.trim();
         const pendingFile = state.pendingFiles.get(String(leadId));
 
@@ -884,14 +888,14 @@
     }
 
     const statusLabelMap = {};
-    EDITABLE_STATUSES.forEach((s) => { statusLabelMap[s.key] = s.label; });
+    EDITABLE_STATUSES.forEach((s) => { statusLabelMap[s.value] = s.label; });
 
     const headers = ['ID', 'Дата', 'Имя', 'Telegram', 'Тариф', 'Сумма', 'Промокод', 'Статус', 'Комментарий', 'Чек'];
     const rows = [headers.map(escapeCsvCell).join(',')];
 
     filtered.forEach((lead) => {
       const utmObj = parseUtm(lead.utm_json);
-      const statusKey = normalizeStatus(lead.status);
+      const statusValue = normalizeStatus(lead.status);
       const row = [
         getLeadDisplayId(lead),
         formatDate(lead.created_at),
@@ -900,7 +904,7 @@
         getLeadPlan(lead, utmObj),
         lead.price !== null && lead.price !== undefined ? lead.price : '',
         getLeadPromo(lead),
-        statusLabelMap[statusKey] || statusKey,
+        statusLabelMap[statusValue] || statusValue,
         lead.comment || '',
         lead.has_receipt ? 'Да' : 'Нет'
       ];
@@ -934,9 +938,9 @@
       const entry = statsMap.get(code);
       entry.total += 1;
       const status = normalizeStatus(lead.status);
-      if (status === 'paid') {
+      if (status === 'Оплачено') {
         entry.paid += 1;
-      } else if (status === 'confirmed') {
+      } else if (status === 'Подтверждено') {
         entry.confirmed += 1;
       }
     });
