@@ -114,12 +114,13 @@
     }
   }
 
-  // 3. Аккордеон 4 разделов программы
+  // 3. Аккордеон программы и FAQ
   document.querySelectorAll('.prog-trigger').forEach(trigger => {
     trigger.addEventListener('click', () => {
       const item = trigger.closest('.prog-item');
+      const list = trigger.closest('.program-list');
       const isOpen = item.classList.contains('is-open');
-      document.querySelectorAll('.prog-item').forEach(el => el.classList.remove('is-open'));
+      (list || document).querySelectorAll('.prog-item').forEach(el => el.classList.remove('is-open'));
       if (!isOpen) item.classList.add('is-open');
     });
   });
@@ -661,5 +662,70 @@
         }
       }, { passive: true });
     }
+  }
+
+  // 12. Динамическая подгрузка партнеров из partners.json
+  const partnersGrid = document.getElementById('partnersGrid');
+  if (partnersGrid) {
+    const isSafeUrl = (value) => {
+      if (typeof value !== 'string') return false;
+      const trimmed = value.trim();
+      if (!trimmed) return false;
+      return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/');
+    };
+
+    fetch('partners.json', { cache: 'no-cache' })
+      .then((res) => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then((items) => {
+        if (!Array.isArray(items) || items.length === 0) {
+          partnersGrid.style.display = 'none';
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        items.forEach((item) => {
+          if (!item || typeof item.name !== 'string' || typeof item.logo !== 'string' || !isSafeUrl(item.url)) {
+            return;
+          }
+
+          const card = document.createElement('a');
+          card.className = 'partner-card';
+          card.href = item.url.trim();
+          card.target = '_blank';
+          card.rel = 'noopener noreferrer';
+          card.setAttribute('aria-label', item.name);
+          card.title = item.name;
+
+          const inner = document.createElement('span');
+          inner.className = 'partner-card-inner';
+          if (typeof item.backdrop === 'string' && item.backdrop.trim().toLowerCase() === 'dark') {
+            inner.classList.add('is-dark');
+          }
+
+          const img = document.createElement('img');
+          img.className = 'partner-logo';
+          img.src = item.logo.trim();
+          img.alt = item.name;
+          img.loading = 'lazy';
+          img.decoding = 'async';
+
+          inner.appendChild(img);
+          card.appendChild(inner);
+          fragment.appendChild(card);
+        });
+
+        if (fragment.childNodes.length === 0) {
+          partnersGrid.style.display = 'none';
+          return;
+        }
+
+        partnersGrid.appendChild(fragment);
+      })
+      .catch(() => {
+        partnersGrid.style.display = 'none';
+      });
   }
 })();
