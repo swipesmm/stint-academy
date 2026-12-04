@@ -1,0 +1,1360 @@
+(() => {
+  const API_URL = 'https://functions.yandexcloud.net/d4ejp67aftq29hjcdf7q';
+  const STORAGE_KEY = 'stint_admin_key';
+  const PARTNER_PAYOUT_RATE = 3000;
+
+  const STATUS_ITEMS = [
+    { key: 'all', label: 'Все' },
+    { key: 'in_work', label: 'В работе' },
+    { key: 'paid', label: 'Оплачено' },
+    { key: 'confirmed', label: 'Подтверждено' },
+    { key: 'unpaid', label: 'Не оплачено' },
+    { key: 'refund', label: 'Возврат' }
+  ];
+
+  const EDITABLE_STATUSES = STATUS_ITEMS.filter((item) => item.key !== 'all');
+
+  // DOM-элементы
+  const loginSection = document.getElementById('loginSection');
+  const loadingSection = document.getElementById('loadingSection');
+  const dashboardSection = document.getElementById('dashboardSection');
+  const headerActions = document.getElementById('headerActions');
+
+  const loginForm = document.getElementById('loginForm');
+  const adminKeyInput = document.getElementById('adminKeyInput');
+  const loginSubmitBtn = document.getElementById('loginSubmitBtn');
+  const loginError = document.getElementById('loginError');
+
+  const refreshBtn = document.getElementById('refreshBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
+
+  const kpiTotalLeads = document.getElementById('kpiTotalLeads');
+  const kpiTotalSub = document.getElementById('kpiTotalSub');
+  const kpiPaidConfirmed = document.getElementById('kpiPaidConfirmed');
+  const kpiRevenueSub = document.getElementById('kpiRevenueSub');
+  const kpiPartnerPayouts = document.getElementById('kpiPartnerPayouts');
+  const kpiPartnerSub = document.getElementById('kpiPartnerSub');
+  const kpiPartnerRequests = document.getElementById('kpiPartnerRequests');
+
+  const tabCountLeads = document.getElementById('tabCountLeads');
+  const tabCountPromos = document.getElementById('tabCountPromos');
+  const tabCountPartners = document.getElementById('tabCountPartners');
+  const tabButtons = Array.from(document.querySelectorAll('.admin-tab-pill'));
+  const tabPanels = {
+    leads: document.getElementById('tabPanelLeads'),
+    promos: document.getElementById('tabPanelPromos'),
+    partners: document.getElementById('tabPanelPartners')
+  };
+
+  const leadSearchInput = document.getElementById('leadSearchInput');
+  const leadPromoFilter = document.getElementById('leadPromoFilter');
+  const exportCsvBtn = document.getElementById('exportCsvBtn');
+  const leadStatusPills = document.getElementById('leadStatusPills');
+  const leadsTableWrap = document.getElementById('leadsTableWrap');
+  const leadsTableBody = document.getElementById('leadsTableBody');
+  const leadsEmpty = document.getElementById('leadsEmpty');
+
+  const createPromoForm = document.getElementById('createPromoForm');
+  const promoCodeInput = document.getElementById('promoCodeInput');
+  const promoOwnerInput = document.getElementById('promoOwnerInput');
+  const promoDiscountInput = document.getElementById('promoDiscountInput');
+  const createPromoBtn = document.getElementById('createPromoBtn');
+  const promosTableWrap = document.getElementById('promosTableWrap');
+  const promosTableBody = document.getElementById('promosTableBody');
+  const promosEmpty = document.getElementById('promosEmpty');
+
+  const partnersTableWrap = document.getElementById('partnersTableWrap');
+  const partnersTableBody = document.getElementById('partnersTableBody');
+  const partnersEmpty = document.getElementById('partnersEmpty');
+
+  const toastContainer = document.getElementById('toastContainer');
+
+  const state = {
+    adminKey: '',
+    activeTab: 'leads',
+    statusFilter: 'all',
+    promoFilter: 'all',
+    searchQuery: '',
+    leads: [],
+    promos: [],
+    partnerRequests: [],
+    pendingFiles: new Map()
+  };
+
+  // Переключение экранов
+  function showView(view) {
+    loginSection.hidden = view !== 'login';
+    loadingSection.hidden = view !== 'loading';
+    dashboardSection.hidden = view !== 'dashboard';
+    headerActions.hidden = view !== 'dashboard';
+  }
+
+  function showLoginError(message) {
+    loginError.textContent = message;
+    loginError.hidden = false;
+  }
+
+  function clearLoginError() {
+    loginError.textContent = '';
+    loginError.hidden = true;
+  }
+
+  // Toast-уведомления
+  function showToast(message, type) {
+    const toast = document.createElement('div');
+    toast.className = 'admin-toast' + (type === 'success' ? ' is-success' : type === 'error' ? ' is-error' : '');
+
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'admin-toast-close';
+    closeBtn.setAttribute('aria-label', 'Закрыть уведомление');
+    closeBtn.textContent = '\u00D7';
+
+    const removeToast = () => {
+      if (toast.parentNode) {
+        toast.parentNode.removeChild(toast);
+      }
+    };
+
+    closeBtn.addEventListener('click', removeToast);
+    toast.appendChild(textSpan);
+    toast.appendChild(closeBtn);
+    toastContainer.appendChild(toast);
+
+    setTimeout(removeToast, 3800);
+  }
+
+  // Запросы к API
+  async function apiPost(type, payload, overrideKey) {
+    const key = overrideKey !== undefined ? overrideKey : state.adminKey;
+    const body = Object.assign({ type, admin_key: key }, payload || {});
+
+    const resp = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+
+    if (resp.status === 403) {
+      const err = new Error('Неверный ключ');
+      err.status = 403;
+      throw err;
+    }
+
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch (e) {
+      data = null;
+    }
+
+    if (!resp.ok) {
+      const msg = (data && (data.error || data.message)) || ('Ошибка сервера: HTTP ' + resp.status);
+      const err = new Error(msg);
+      err.status = resp.status;
+      throw err;
+    }
+
+    return data || {};
+  }
+
+  function handleAuthError(err) {
+    if (err && err.status === 403) {
+      logout('Неверный ключ');
+      return true;
+    }
+    return false;
+  }
+
+  // Форматирование и утилиты
+  function normalizeStatus(rawStatus) {
+    const val = String(rawStatus || '').trim().toLowerCase();
+    if (val === 'в работе' || val === 'in_work' || val === 'new' || val === 'work') return 'in_work';
+    if (val === 'оплачено' || val === 'paid') return 'paid';
+    if (val === 'подтверждено' || val === 'confirmed') return 'confirmed';
+    if (val === 'не оплачено' || val === 'unpaid' || val === 'not_paid' || val === 'canceled' || val === 'cancelled') return 'unpaid';
+    if (val === 'возврат' || val === 'refund' || val === 'refunded') return 'refund';
+    return 'in_work';
+  }
+
+  function formatMoney(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '0 ₽';
+    return Math.round(num).toLocaleString('ru-RU') + ' ₽';
+  }
+
+  function formatDate(rawDate) {
+    if (!rawDate) return '-';
+    const parsed = new Date(rawDate);
+    if (Number.isNaN(parsed.getTime())) return String(rawDate);
+    try {
+      const parts = new Intl.DateTimeFormat('ru-RU', {
+        timeZone: 'Europe/Moscow',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).formatToParts(parsed);
+      const map = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      return `${map.day}.${map.month}.${map.year}, ${map.hour}:${map.minute}`;
+    } catch (e) {
+      return parsed.toLocaleString('ru-RU');
+    }
+  }
+
+  function cleanTelegramHandle(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    const withoutUrl = str.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '');
+    const clean = withoutUrl.replace(/^@+/, '').split(/[/?#\s]/)[0];
+    if (!/^[A-Za-z0-9_]{2,}$/.test(clean)) return '';
+    return clean;
+  }
+
+  function safeHttpUrl(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return null;
+    try {
+      const candidate = /^https?:\/\//i.test(str) ? str : 'https://' + str;
+      const url = new URL(candidate);
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        return url.href;
+      }
+    } catch (e) {
+      return null;
+    }
+    return null;
+  }
+
+  function parseUtm(rawUtm) {
+    if (!rawUtm) return null;
+    if (typeof rawUtm === 'object' && !Array.isArray(rawUtm)) {
+      return rawUtm;
+    }
+    if (typeof rawUtm === 'string') {
+      try {
+        const parsed = JSON.parse(rawUtm);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed;
+        }
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function getLeadId(lead) {
+    return lead.id !== undefined && lead.id !== null
+      ? lead.id
+      : (lead.lead_id !== undefined && lead.lead_id !== null ? lead.lead_id : lead.short_id);
+  }
+
+  function getLeadDisplayId(lead) {
+    return lead.short_id || lead.id || lead.lead_id || '-';
+  }
+
+  function getLeadPromo(lead) {
+    return String(lead.promo || lead.promocode || lead.promo_code || '').trim();
+  }
+
+  function getLeadPlan(lead, utmObj) {
+    if (utmObj && utmObj.plan) return String(utmObj.plan);
+    if (lead.plan) return String(lead.plan);
+    return '';
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const commaIdx = result.indexOf(',');
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
+      reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function copyText(text, button, defaultLabel) {
+    if (!text) {
+      showToast('Ссылка отсутствует', 'error');
+      return;
+    }
+
+    let copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (e) {
+        copied = false;
+      }
+    }
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      showToast('Ссылка скопирована', 'success');
+      if (button) {
+        button.textContent = 'Скопировано';
+        button.classList.add('is-copied');
+        setTimeout(() => {
+          button.textContent = defaultLabel;
+          button.classList.remove('is-copied');
+        }, 2000);
+      }
+    } else {
+      showToast('Не удалось скопировать ссылку', 'error');
+    }
+  }
+
+  // Рендер KPI и счетчиков вкладок
+  function renderKpisAndCounts() {
+    const leads = state.leads;
+    const promos = state.promos;
+    const partnerRequests = state.partnerRequests;
+
+    let inWorkCount = 0;
+    let paidConfirmedCount = 0;
+    let revenue = 0;
+    let pendingPayoutCount = 0;
+    let confirmedPayoutCount = 0;
+
+    leads.forEach((lead) => {
+      const status = normalizeStatus(lead.status);
+      const hasPromo = getLeadPromo(lead) !== '';
+      const price = Number(lead.price);
+      const validPrice = Number.isFinite(price) ? price : 0;
+
+      if (status === 'in_work') {
+        inWorkCount += 1;
+      } else if (status === 'paid') {
+        paidConfirmedCount += 1;
+        revenue += validPrice;
+        if (hasPromo) pendingPayoutCount += 1;
+      } else if (status === 'confirmed') {
+        paidConfirmedCount += 1;
+        revenue += validPrice;
+        if (hasPromo) confirmedPayoutCount += 1;
+      }
+    });
+
+    const pendingPayoutSum = pendingPayoutCount * PARTNER_PAYOUT_RATE;
+    const confirmedPayoutSum = confirmedPayoutCount * PARTNER_PAYOUT_RATE;
+    const totalPayoutSum = pendingPayoutSum + confirmedPayoutSum;
+
+    kpiTotalLeads.textContent = String(leads.length);
+    kpiTotalSub.textContent = `В работе: ${inWorkCount}`;
+
+    kpiPaidConfirmed.textContent = String(paidConfirmedCount);
+    kpiRevenueSub.textContent = `Выручка: ${formatMoney(revenue)}`;
+
+    kpiPartnerPayouts.textContent = formatMoney(totalPayoutSum);
+    kpiPartnerSub.textContent = `Ожидает: ${formatMoney(pendingPayoutSum)} \u2022 К выплате: ${formatMoney(confirmedPayoutSum)}`;
+
+    kpiPartnerRequests.textContent = String(partnerRequests.length);
+
+    tabCountLeads.textContent = String(leads.length);
+    tabCountPromos.textContent = String(promos.length);
+    tabCountPartners.textContent = String(partnerRequests.length);
+  }
+
+  // Фильтрация заявок
+  function getFilteredLeads() {
+    const query = state.searchQuery.trim().toLowerCase();
+
+    return state.leads.filter((lead) => {
+      if (state.statusFilter !== 'all') {
+        if (normalizeStatus(lead.status) !== state.statusFilter) return false;
+      }
+
+      const promoCode = getLeadPromo(lead);
+      if (state.promoFilter === 'none') {
+        if (promoCode !== '') return false;
+      } else if (state.promoFilter !== 'all') {
+        if (promoCode.toUpperCase() !== state.promoFilter.toUpperCase()) return false;
+      }
+
+      if (query) {
+        const haystack = [
+          getLeadDisplayId(lead),
+          lead.id,
+          lead.name,
+          lead.telegram,
+          promoCode,
+          lead.comment
+        ]
+          .map((v) => String(v || '').toLowerCase())
+          .join(' ');
+        if (!haystack.includes(query)) return false;
+      }
+
+      return true;
+    });
+  }
+
+  function renderLeadPromoDropdown() {
+    const codesSet = new Set();
+    state.promos.forEach((p) => {
+      if (p && p.code) codesSet.add(String(p.code).trim().toUpperCase());
+    });
+    state.leads.forEach((l) => {
+      const c = getLeadPromo(l);
+      if (c) codesSet.add(c.toUpperCase());
+    });
+
+    const sortedCodes = Array.from(codesSet).sort();
+    const prevValue = state.promoFilter;
+
+    leadPromoFilter.textContent = '';
+
+    const optAll = document.createElement('option');
+    optAll.value = 'all';
+    optAll.textContent = 'Все промокоды';
+    leadPromoFilter.appendChild(optAll);
+
+    const optNone = document.createElement('option');
+    optNone.value = 'none';
+    optNone.textContent = 'Без промокода';
+    leadPromoFilter.appendChild(optNone);
+
+    sortedCodes.forEach((code) => {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = code;
+      leadPromoFilter.appendChild(opt);
+    });
+
+    if (prevValue === 'all' || prevValue === 'none' || codesSet.has(prevValue)) {
+      leadPromoFilter.value = prevValue;
+    } else {
+      state.promoFilter = 'all';
+      leadPromoFilter.value = 'all';
+    }
+  }
+
+  function renderLeadStatusPills() {
+    const counts = {
+      all: state.leads.length,
+      in_work: 0,
+      paid: 0,
+      confirmed: 0,
+      unpaid: 0,
+      refund: 0
+    };
+
+    state.leads.forEach((lead) => {
+      const key = normalizeStatus(lead.status);
+      if (Object.prototype.hasOwnProperty.call(counts, key)) {
+        counts[key] += 1;
+      }
+    });
+
+    leadStatusPills.textContent = '';
+
+    STATUS_ITEMS.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'admin-filter-pill' + (state.statusFilter === item.key ? ' is-active' : '');
+      btn.textContent = `${item.label} (${counts[item.key] || 0})`;
+      btn.addEventListener('click', () => {
+        state.statusFilter = item.key;
+        renderLeadStatusPills();
+        renderLeadsTable();
+      });
+      leadStatusPills.appendChild(btn);
+    });
+  }
+
+  function createCell(label) {
+    const td = document.createElement('td');
+    td.setAttribute('data-label', label);
+    return td;
+  }
+
+  function createTrashIcon() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M3 6h18');
+    const p2 = document.createElementNS(svgNS, 'path');
+    p2.setAttribute('d', 'M8 6V4h8v2');
+    const p3 = document.createElementNS(svgNS, 'path');
+    p3.setAttribute('d', 'M19 6l-1 14H6L5 6');
+
+    svg.appendChild(p1);
+    svg.appendChild(p2);
+    svg.appendChild(p3);
+    return svg;
+  }
+
+  async function openReceipt(leadId, btn) {
+    if (!leadId) return;
+    // Открываем вкладку синхронно до await для совместимости с Safari
+    const receiptWin = window.open('', '_blank');
+    const prevText = btn.textContent;
+    btn.textContent = 'Загрузка...';
+    btn.disabled = true;
+
+    try {
+      const data = await apiPost('admin_get_receipt', { lead_id: leadId });
+      if (!data || !data.url) {
+        throw new Error('Ссылка на чек не получена');
+      }
+      if (receiptWin && !receiptWin.closed) {
+        receiptWin.location.href = data.url;
+      } else {
+        window.location.href = data.url;
+      }
+    } catch (err) {
+      if (receiptWin && !receiptWin.closed) receiptWin.close();
+      if (!handleAuthError(err)) {
+        showToast(err.message || 'Не удалось открыть чек', 'error');
+      }
+    } finally {
+      btn.textContent = prevText;
+      btn.disabled = false;
+    }
+  }
+
+  function renderLeadsTable() {
+    const filtered = getFilteredLeads();
+    leadsTableBody.textContent = '';
+
+    if (filtered.length === 0) {
+      leadsTableWrap.hidden = true;
+      leadsEmpty.hidden = false;
+      return;
+    }
+
+    leadsTableWrap.hidden = false;
+    leadsEmpty.hidden = true;
+
+    filtered.forEach((lead) => {
+      const leadId = getLeadId(lead);
+      const displayId = getLeadDisplayId(lead);
+      const tr = document.createElement('tr');
+
+      // 1. Заявка (ID + дата)
+      const tdMeta = createCell('Заявка');
+      const metaBox = document.createElement('div');
+      metaBox.className = 'admin-lead-meta';
+
+      const idSpan = document.createElement('span');
+      idSpan.className = 'admin-lead-id';
+      idSpan.textContent = '#' + displayId;
+
+      const dateSpan = document.createElement('span');
+      dateSpan.className = 'admin-lead-date';
+      dateSpan.textContent = formatDate(lead.created_at);
+
+      metaBox.appendChild(idSpan);
+      metaBox.appendChild(dateSpan);
+      tdMeta.appendChild(metaBox);
+
+      // 2. Клиент (имя + ссылка на Telegram)
+      const tdClient = createCell('Клиент');
+      const clientBox = document.createElement('div');
+      clientBox.className = 'admin-client-cell';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'admin-client-name';
+      nameSpan.textContent = lead.name ? String(lead.name) : '-';
+      clientBox.appendChild(nameSpan);
+
+      const tgUsername = cleanTelegramHandle(lead.telegram);
+      if (tgUsername) {
+        const tgLink = document.createElement('a');
+        tgLink.className = 'admin-tg-link';
+        tgLink.href = 'https://t.me/' + encodeURIComponent(tgUsername);
+        tgLink.target = '_blank';
+        tgLink.rel = 'noopener noreferrer';
+        tgLink.textContent = '@' + tgUsername;
+        clientBox.appendChild(tgLink);
+      } else if (lead.telegram) {
+        const tgPlain = document.createElement('span');
+        tgPlain.className = 'admin-lead-date';
+        tgPlain.textContent = String(lead.telegram);
+        clientBox.appendChild(tgPlain);
+      }
+      tdClient.appendChild(clientBox);
+
+      // 3. Тариф, сумма, промокод, UTM
+      const tdPlan = createCell('Тариф и сумма');
+      const planBox = document.createElement('div');
+      planBox.className = 'admin-plan-cell';
+
+      const utmObj = parseUtm(lead.utm_json);
+      const planText = getLeadPlan(lead, utmObj);
+      const promoCode = getLeadPromo(lead);
+
+      const planTop = document.createElement('div');
+      planTop.className = 'admin-plan-top';
+
+      if (planText) {
+        const planSpan = document.createElement('span');
+        planSpan.className = 'admin-plan-name';
+        planSpan.textContent = planText;
+        planTop.appendChild(planSpan);
+      }
+
+      const priceSpan = document.createElement('span');
+      priceSpan.className = 'admin-lead-price';
+      priceSpan.textContent = lead.price !== null && lead.price !== undefined && lead.price !== ''
+        ? formatMoney(lead.price)
+        : '-';
+      planTop.appendChild(priceSpan);
+      planBox.appendChild(planTop);
+
+      if (promoCode) {
+        const promoBadge = document.createElement('span');
+        promoBadge.className = 'admin-promo-badge';
+        promoBadge.textContent = promoCode;
+        planBox.appendChild(promoBadge);
+      }
+
+      if (utmObj) {
+        const utmEntries = Object.entries(utmObj).filter(([, val]) => val !== null && val !== undefined && String(val).trim() !== '');
+        if (utmEntries.length > 0) {
+          const utmBtn = document.createElement('button');
+          utmBtn.type = 'button';
+          utmBtn.className = 'admin-utm-btn';
+          utmBtn.textContent = 'UTM';
+          utmBtn.setAttribute('aria-expanded', 'false');
+
+          const utmBox = document.createElement('div');
+          utmBox.className = 'admin-utm-box';
+          utmBox.hidden = true;
+
+          utmEntries.forEach(([k, v]) => {
+            const line = document.createElement('div');
+            line.textContent = `${k}: ${String(v)}`;
+            utmBox.appendChild(line);
+          });
+
+          utmBtn.addEventListener('click', () => {
+            const willOpen = utmBox.hidden;
+            utmBox.hidden = !willOpen;
+            utmBtn.setAttribute('aria-expanded', String(willOpen));
+          });
+
+          planBox.appendChild(utmBtn);
+          planBox.appendChild(utmBox);
+        }
+      }
+      tdPlan.appendChild(planBox);
+
+      // 4. Статус (select с индикатором)
+      const tdStatus = createCell('Статус');
+      const currentStatus = normalizeStatus(lead.status);
+      const statusControl = document.createElement('div');
+      statusControl.className = 'admin-status-control';
+
+      const dot = document.createElement('span');
+      dot.className = 'admin-status-dot admin-status-dot--' + currentStatus;
+
+      const statusSelect = document.createElement('select');
+      statusSelect.className = 'admin-status-select';
+      statusSelect.setAttribute('aria-label', 'Статус заявки #' + displayId);
+
+      EDITABLE_STATUSES.forEach((item) => {
+        const opt = document.createElement('option');
+        opt.value = item.key;
+        opt.textContent = item.label;
+        statusSelect.appendChild(opt);
+      });
+      statusSelect.value = currentStatus;
+
+      statusSelect.addEventListener('change', () => {
+        dot.className = 'admin-status-dot admin-status-dot--' + statusSelect.value;
+      });
+
+      statusControl.appendChild(dot);
+      statusControl.appendChild(statusSelect);
+      tdStatus.appendChild(statusControl);
+
+      // 5. Комментарий
+      const tdComment = createCell('Комментарий');
+      const commentInput = document.createElement('input');
+      commentInput.type = 'text';
+      commentInput.className = 'admin-comment-input';
+      commentInput.placeholder = 'Комментарий...';
+      commentInput.value = lead.comment ? String(lead.comment) : '';
+      commentInput.setAttribute('aria-label', 'Комментарий к заявке #' + displayId);
+      tdComment.appendChild(commentInput);
+
+      // 6. Чек
+      const tdReceipt = createCell('Чек');
+      const receiptBox = document.createElement('div');
+      receiptBox.className = 'admin-receipt-cell';
+
+      const receiptActions = document.createElement('div');
+      receiptActions.className = 'admin-receipt-actions';
+
+      if (lead.has_receipt === true && leadId) {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn btn-ghost admin-mini-btn';
+        openBtn.textContent = 'Открыть чек';
+        openBtn.addEventListener('click', () => openReceipt(leadId, openBtn));
+        receiptActions.appendChild(openBtn);
+      }
+
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = '.png,.jpg,.jpeg,.webp,.pdf';
+      fileInput.hidden = true;
+
+      const uploadBtn = document.createElement('button');
+      uploadBtn.type = 'button';
+      uploadBtn.className = 'btn btn-ghost admin-mini-btn';
+      uploadBtn.textContent = lead.has_receipt === true ? 'Заменить чек' : 'Загрузить чек';
+
+      const fileNameLabel = document.createElement('span');
+      fileNameLabel.className = 'admin-file-name';
+      const existingPending = state.pendingFiles.get(String(leadId));
+      if (existingPending) {
+        fileNameLabel.textContent = existingPending.name;
+      } else {
+        fileNameLabel.hidden = true;
+      }
+
+      uploadBtn.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        const chosen = fileInput.files && fileInput.files[0];
+        if (chosen) {
+          state.pendingFiles.set(String(leadId), chosen);
+          fileNameLabel.textContent = chosen.name;
+          fileNameLabel.hidden = false;
+        }
+      });
+
+      receiptActions.appendChild(uploadBtn);
+      receiptActions.appendChild(fileInput);
+      receiptBox.appendChild(receiptActions);
+      receiptBox.appendChild(fileNameLabel);
+      tdReceipt.appendChild(receiptBox);
+
+      // 7. Действия (Сохранить + Удалить)
+      const tdActions = createCell('Действия');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-row-actions';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn admin-save-btn';
+      saveBtn.textContent = 'Сохранить';
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'admin-icon-delete';
+      deleteBtn.setAttribute('aria-label', 'Удалить заявку #' + displayId);
+      deleteBtn.title = 'Удалить заявку';
+      deleteBtn.appendChild(createTrashIcon());
+
+      saveBtn.addEventListener('click', async () => {
+        if (!leadId) return;
+        const newStatus = statusSelect.value;
+        const newComment = commentInput.value.trim();
+        const pendingFile = state.pendingFiles.get(String(leadId));
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Сохранение...';
+
+        try {
+          const payload = {
+            lead_id: leadId,
+            status: newStatus,
+            comment: newComment
+          };
+
+          if (pendingFile) {
+            const base64 = await readFileAsBase64(pendingFile);
+            payload.receipt_base64 = base64;
+            payload.receipt_filename = pendingFile.name;
+            payload.receipt_content_type = pendingFile.type || 'application/octet-stream';
+          }
+
+          await apiPost('admin_update_lead', payload);
+
+          lead.status = newStatus;
+          lead.comment = newComment;
+          if (pendingFile) {
+            lead.has_receipt = true;
+            state.pendingFiles.delete(String(leadId));
+          }
+
+          renderKpisAndCounts();
+          renderLeadStatusPills();
+          renderLeadsTable();
+          renderPromosTable();
+          showToast('Заявка сохранена', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось сохранить заявку', 'error');
+          }
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Сохранить';
+        }
+      });
+
+      deleteBtn.addEventListener('click', async () => {
+        if (!leadId) return;
+        if (!window.confirm('Удалить заявку #' + displayId + '?')) return;
+
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_lead', { lead_id: leadId });
+          state.leads = state.leads.filter((item) => getLeadId(item) !== leadId);
+          state.pendingFiles.delete(String(leadId));
+          renderKpisAndCounts();
+          renderLeadPromoDropdown();
+          renderLeadStatusPills();
+          renderLeadsTable();
+          renderPromosTable();
+          showToast('Заявка удалена', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить заявку', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(saveBtn);
+      actionsBox.appendChild(deleteBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdMeta);
+      tr.appendChild(tdClient);
+      tr.appendChild(tdPlan);
+      tr.appendChild(tdStatus);
+      tr.appendChild(tdComment);
+      tr.appendChild(tdReceipt);
+      tr.appendChild(tdActions);
+      leadsTableBody.appendChild(tr);
+    });
+  }
+
+  // Экспорт CSV (UTF-8 с BOM для Excel)
+  function escapeCsvCell(val) {
+    const str = String(val === null || val === undefined ? '' : val);
+    return '"' + str.replace(/"/g, '""') + '"';
+  }
+
+  function exportFilteredCsv() {
+    const filtered = getFilteredLeads();
+    if (filtered.length === 0) {
+      showToast('Нет заявок для экспорта', 'error');
+      return;
+    }
+
+    const statusLabelMap = {};
+    EDITABLE_STATUSES.forEach((s) => { statusLabelMap[s.key] = s.label; });
+
+    const headers = ['ID', 'Дата', 'Имя', 'Telegram', 'Тариф', 'Сумма', 'Промокод', 'Статус', 'Комментарий', 'Чек'];
+    const rows = [headers.map(escapeCsvCell).join(',')];
+
+    filtered.forEach((lead) => {
+      const utmObj = parseUtm(lead.utm_json);
+      const statusKey = normalizeStatus(lead.status);
+      const row = [
+        getLeadDisplayId(lead),
+        formatDate(lead.created_at),
+        lead.name || '',
+        lead.telegram || '',
+        getLeadPlan(lead, utmObj),
+        lead.price !== null && lead.price !== undefined ? lead.price : '',
+        getLeadPromo(lead),
+        statusLabelMap[statusKey] || statusKey,
+        lead.comment || '',
+        lead.has_receipt ? 'Да' : 'Нет'
+      ];
+      rows.push(row.map(escapeCsvCell).join(','));
+    });
+
+    const csvContent = '\uFEFF' + rows.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    const today = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `stint-leads-${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('CSV-файл выгружен', 'success');
+  }
+
+  // Вкладка «Промокоды»
+  function computePromoStatsMap() {
+    const statsMap = new Map();
+    state.leads.forEach((lead) => {
+      const code = getLeadPromo(lead).toUpperCase();
+      if (!code) return;
+      if (!statsMap.has(code)) {
+        statsMap.set(code, { total: 0, paid: 0, confirmed: 0 });
+      }
+      const entry = statsMap.get(code);
+      entry.total += 1;
+      const status = normalizeStatus(lead.status);
+      if (status === 'paid') {
+        entry.paid += 1;
+      } else if (status === 'confirmed') {
+        entry.confirmed += 1;
+      }
+    });
+    return statsMap;
+  }
+
+  function renderPromosTable() {
+    promosTableBody.textContent = '';
+
+    if (state.promos.length === 0) {
+      promosTableWrap.hidden = true;
+      promosEmpty.hidden = false;
+      return;
+    }
+
+    promosTableWrap.hidden = false;
+    promosEmpty.hidden = true;
+
+    const statsMap = computePromoStatsMap();
+
+    state.promos.forEach((promo) => {
+      const tr = document.createElement('tr');
+      const code = String(promo.code || '').trim();
+      const upperCode = code.toUpperCase();
+      const stats = statsMap.get(upperCode) || { total: 0, paid: 0, confirmed: 0 };
+      const paidTotal = stats.paid + stats.confirmed;
+      const payoutAmount = stats.confirmed * PARTNER_PAYOUT_RATE;
+      const isActive = promo.active !== false;
+
+      // 1. Код
+      const tdCode = createCell('Код');
+      const codeSpan = document.createElement('span');
+      codeSpan.className = 'admin-promo-code-text';
+      codeSpan.textContent = code || '-';
+      tdCode.appendChild(codeSpan);
+
+      // 2. Владелец
+      const tdOwner = createCell('Владелец');
+      tdOwner.textContent = promo.owner ? String(promo.owner) : '-';
+
+      // 3. Статистика
+      const tdStats = createCell('Статистика');
+      const statsBox = document.createElement('div');
+      statsBox.className = 'admin-promo-stats';
+
+      const sLeads = document.createElement('span');
+      sLeads.textContent = 'Заявок: ';
+      const sLeadsVal = document.createElement('strong');
+      sLeadsVal.textContent = String(stats.total);
+      sLeads.appendChild(sLeadsVal);
+
+      const sPaid = document.createElement('span');
+      sPaid.textContent = 'Оплат: ';
+      const sPaidVal = document.createElement('strong');
+      sPaidVal.textContent = String(paidTotal);
+      sPaid.appendChild(sPaidVal);
+
+      const sPayout = document.createElement('span');
+      sPayout.textContent = 'К выплате: ';
+      const sPayoutVal = document.createElement('strong');
+      sPayoutVal.textContent = formatMoney(payoutAmount);
+      sPayout.appendChild(sPayoutVal);
+
+      statsBox.appendChild(sLeads);
+      statsBox.appendChild(sPaid);
+      statsBox.appendChild(sPayout);
+      tdStats.appendChild(statsBox);
+
+      // 4. Статус
+      const tdStatus = createCell('Статус');
+      const badge = document.createElement('span');
+      badge.className = 'admin-status-badge ' + (isActive ? 'is-active' : 'is-disabled');
+      badge.textContent = isActive ? 'Активен' : 'Выключен';
+      tdStatus.appendChild(badge);
+
+      // 5. Кнопки управления
+      const tdActions = createCell('Ссылки и управление');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-promo-actions';
+
+      const cabinetBtn = document.createElement('button');
+      cabinetBtn.type = 'button';
+      cabinetBtn.className = 'btn btn-ghost admin-mini-btn';
+      cabinetBtn.textContent = 'Ссылка в кабинет';
+      cabinetBtn.addEventListener('click', () => {
+        copyText(promo.cabinet_url || '', cabinetBtn, 'Ссылка в кабинет');
+      });
+
+      const refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.className = 'btn btn-ghost admin-mini-btn';
+      refBtn.textContent = 'Реф. ссылка';
+      refBtn.addEventListener('click', () => {
+        copyText(promo.referral_url || '', refBtn, 'Реф. ссылка');
+      });
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn btn-ghost admin-mini-btn';
+      toggleBtn.textContent = isActive ? 'Выключить' : 'Включить';
+      toggleBtn.addEventListener('click', async () => {
+        const targetActive = !isActive;
+        toggleBtn.disabled = true;
+        try {
+          await apiPost('admin_toggle_promo', {
+            code: code,
+            active: targetActive
+          });
+          promo.active = targetActive;
+          renderPromosTable();
+          showToast(targetActive ? 'Промокод включен' : 'Промокод выключен', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось изменить статус промокода', 'error');
+          }
+        } finally {
+          toggleBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(cabinetBtn);
+      actionsBox.appendChild(refBtn);
+      actionsBox.appendChild(toggleBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdCode);
+      tr.appendChild(tdOwner);
+      tr.appendChild(tdStats);
+      tr.appendChild(tdStatus);
+      tr.appendChild(tdActions);
+      promosTableBody.appendChild(tr);
+    });
+  }
+
+  // Вкладка «Заявки партнеров»
+  function renderPartnersTable() {
+    partnersTableBody.textContent = '';
+
+    if (state.partnerRequests.length === 0) {
+      partnersTableWrap.hidden = true;
+      partnersEmpty.hidden = false;
+      return;
+    }
+
+    partnersTableWrap.hidden = false;
+    partnersEmpty.hidden = true;
+
+    state.partnerRequests.forEach((req) => {
+      const reqId = req.id !== undefined && req.id !== null ? req.id : req.request_id;
+      const tr = document.createElement('tr');
+
+      // 1. Дата
+      const tdDate = createCell('Дата');
+      const dateSpan = document.createElement('span');
+      dateSpan.className = 'admin-lead-date';
+      dateSpan.textContent = formatDate(req.created_at);
+      tdDate.appendChild(dateSpan);
+
+      // 2. Имя / канал
+      const tdName = createCell('Имя / канал');
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'admin-client-name';
+      nameSpan.textContent = req.name ? String(req.name) : '-';
+      tdName.appendChild(nameSpan);
+
+      // 3. Ресурс
+      const tdResource = createCell('Ресурс');
+      const rawResource = req.channel || req.resource || req.url || '';
+      const validUrl = safeHttpUrl(rawResource);
+      if (validUrl) {
+        const resLink = document.createElement('a');
+        resLink.className = 'admin-resource-link';
+        resLink.href = validUrl;
+        resLink.target = '_blank';
+        resLink.rel = 'noopener noreferrer';
+        resLink.textContent = String(rawResource);
+        tdResource.appendChild(resLink);
+      } else {
+        tdResource.textContent = rawResource ? String(rawResource) : '-';
+      }
+
+      // 4. Телеграм
+      const tdTg = createCell('Телеграм');
+      const tgUsername = cleanTelegramHandle(req.telegram);
+      if (tgUsername) {
+        const tgLink = document.createElement('a');
+        tgLink.className = 'admin-tg-link';
+        tgLink.href = 'https://t.me/' + encodeURIComponent(tgUsername);
+        tgLink.target = '_blank';
+        tgLink.rel = 'noopener noreferrer';
+        tgLink.textContent = '@' + tgUsername;
+        tdTg.appendChild(tgLink);
+      } else {
+        tdTg.textContent = req.telegram ? String(req.telegram) : '-';
+      }
+
+      // 5. Действия
+      const tdActions = createCell('Действия');
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-ghost admin-mini-btn';
+      deleteBtn.textContent = 'Удалить';
+      deleteBtn.addEventListener('click', async () => {
+        if (reqId === undefined || reqId === null) return;
+        const label = req.name ? String(req.name) : '#' + reqId;
+        if (!window.confirm(`Удалить заявку партнера "${label}"?`)) return;
+
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_partner_request', { id: reqId, request_id: reqId });
+          state.partnerRequests = state.partnerRequests.filter((item) => {
+            const itemId = item.id !== undefined && item.id !== null ? item.id : item.request_id;
+            return itemId !== reqId;
+          });
+          renderKpisAndCounts();
+          renderPartnersTable();
+          showToast('Заявка партнера удалена', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить заявку партнера', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      tdActions.appendChild(deleteBtn);
+
+      tr.appendChild(tdDate);
+      tr.appendChild(tdName);
+      tr.appendChild(tdResource);
+      tr.appendChild(tdTg);
+      tr.appendChild(tdActions);
+      partnersTableBody.appendChild(tr);
+    });
+  }
+
+  // Полный рендер панели
+  function renderAll() {
+    renderKpisAndCounts();
+    renderLeadPromoDropdown();
+    renderLeadStatusPills();
+    renderLeadsTable();
+    renderPromosTable();
+    renderPartnersTable();
+  }
+
+  // Загрузка данных
+  async function loadOverview(key, options) {
+    const opts = options || {};
+    const isRefresh = Boolean(opts.isRefresh);
+    const isSilent = Boolean(opts.silent);
+
+    if (!isRefresh && !isSilent) {
+      clearLoginError();
+      showView('loading');
+    } else if (isRefresh) {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = 'Обновляем...';
+    }
+
+    try {
+      const data = await apiPost('admin_overview', {}, key);
+      state.adminKey = key;
+      sessionStorage.setItem(STORAGE_KEY, key);
+
+      state.leads = Array.isArray(data.leads) ? data.leads : [];
+      state.promos = Array.isArray(data.promos) ? data.promos : [];
+      state.partnerRequests = Array.isArray(data.partner_requests)
+        ? data.partner_requests
+        : (Array.isArray(data.partners) ? data.partners : []);
+
+      renderAll();
+      showView('dashboard');
+
+      if (isRefresh) {
+        showToast('Данные обновлены', 'success');
+      }
+    } catch (err) {
+      if (err && err.status === 403) {
+        logout('Неверный ключ');
+      } else if (isRefresh || isSilent) {
+        showToast(err.message || 'Ошибка сети при обновлении данных', 'error');
+      } else {
+        showView('login');
+        showLoginError(err.message || 'Не удалось подключиться к серверу.');
+      }
+    } finally {
+      if (isRefresh) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = 'Обновить данные';
+      }
+    }
+  }
+
+  function logout(errorMessage) {
+    sessionStorage.removeItem(STORAGE_KEY);
+    state.adminKey = '';
+    state.leads = [];
+    state.promos = [];
+    state.partnerRequests = [];
+    state.pendingFiles.clear();
+    if (adminKeyInput) adminKeyInput.value = '';
+    showView('login');
+    if (errorMessage) {
+      showLoginError(errorMessage);
+    } else {
+      clearLoginError();
+    }
+  }
+
+  // Переключение вкладок
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    tabButtons.forEach((btn) => {
+      const isActive = btn.dataset.tab === tabName;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    });
+    Object.keys(tabPanels).forEach((key) => {
+      tabPanels[key].hidden = key !== tabName;
+    });
+  }
+
+  // Обработчики событий
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const key = adminKeyInput.value.trim();
+    if (!key) {
+      showLoginError('Введите ключ администратора.');
+      adminKeyInput.focus();
+      return;
+    }
+    loginSubmitBtn.disabled = true;
+    await loadOverview(key);
+    loginSubmitBtn.disabled = false;
+  });
+
+  refreshBtn.addEventListener('click', () => {
+    if (state.adminKey) {
+      loadOverview(state.adminKey, { isRefresh: true });
+    }
+  });
+
+  logoutBtn.addEventListener('click', () => {
+    logout('');
+  });
+
+  tabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.tab) {
+        switchTab(btn.dataset.tab);
+      }
+    });
+  });
+
+  leadSearchInput.addEventListener('input', () => {
+    state.searchQuery = leadSearchInput.value;
+    renderLeadsTable();
+  });
+
+  leadPromoFilter.addEventListener('change', () => {
+    state.promoFilter = leadPromoFilter.value;
+    renderLeadsTable();
+  });
+
+  exportCsvBtn.addEventListener('click', exportFilteredCsv);
+
+  promoCodeInput.addEventListener('input', () => {
+    const start = promoCodeInput.selectionStart;
+    const end = promoCodeInput.selectionEnd;
+    promoCodeInput.value = promoCodeInput.value.toUpperCase();
+    try {
+      promoCodeInput.setSelectionRange(start, end);
+    } catch (e) {}
+  });
+
+  createPromoForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = promoCodeInput.value.trim().toUpperCase();
+    const owner = promoOwnerInput.value.trim();
+    const discountRaw = promoDiscountInput.value.trim();
+
+    if (!code || !owner) {
+      showToast('Укажите код и владельца промокода', 'error');
+      return;
+    }
+
+    const payload = { code, owner };
+    if (discountRaw !== '') {
+      const discountNum = Number(discountRaw);
+      if (!Number.isFinite(discountNum) || discountNum < 0) {
+        showToast('Некорректное значение скидки', 'error');
+        return;
+      }
+      payload.discount = discountNum;
+    }
+
+    createPromoBtn.disabled = true;
+    try {
+      await apiPost('admin_create_promo', payload);
+      createPromoForm.reset();
+      showToast('Промокод создан', 'success');
+      await loadOverview(state.adminKey, { silent: true });
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        showToast(err.message || 'Не удалось создать промокод', 'error');
+      }
+    } finally {
+      createPromoBtn.disabled = false;
+    }
+  });
+
+  // Инициализация
+  const savedKey = sessionStorage.getItem(STORAGE_KEY);
+  if (savedKey && savedKey.trim()) {
+    loadOverview(savedKey.trim());
+  } else {
+    showView('login');
+  }
+})();
