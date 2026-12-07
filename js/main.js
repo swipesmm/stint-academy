@@ -707,6 +707,9 @@
 
           const img = document.createElement('img');
           img.className = 'partner-logo';
+          if (item.round === true) {
+            img.classList.add('is-round');
+          }
           img.src = item.logo.trim();
           img.alt = item.name;
           img.loading = 'lazy';

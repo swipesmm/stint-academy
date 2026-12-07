@@ -4,5 +4,19 @@
     "logo": "assets/partners/partner-1.png",
     "url": "https://t.me/htracings",
     "backdrop": "dark"
+  },
+  {
+    "name": "KUKISHRACE",
+    "logo": "assets/partners/kukishrace.webp",
+    "url": "https://www.twitch.tv/kukishrace",
+    "backdrop": "dark",
+    "round": true
+  },
+  {
+    "name": "K3F1R_",
+    "logo": "assets/partners/kefir.webp",
+    "url": "https://www.twitch.tv/k3f1r_",
+    "backdrop": "dark",
+    "round": true
   }
 ]

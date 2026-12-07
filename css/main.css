@@ -2038,6 +2038,14 @@ section.hero p.lead.hero-lead {
   transition: opacity 0.25s ease;
 }
 
+.partner-logo.is-round {
+  width: 56px;
+  height: 56px;
+  max-height: none;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .partner-card:hover,
 .partner-card:focus-visible {
   border-color: #0066FF;
@@ -2116,6 +2124,12 @@ section.hero p.lead.hero-lead {
 
   .partner-logo {
     max-height: 40px;
+  }
+
+  .partner-logo.is-round {
+    width: 44px;
+    height: 44px;
+    max-height: none;
   }
 }
 
