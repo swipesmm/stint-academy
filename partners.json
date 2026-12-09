@@ -18,5 +18,12 @@
     "url": "https://www.twitch.tv/k3f1r_",
     "backdrop": "dark",
     "round": true
+  },
+  {
+    "name": "SITNIKA",
+    "logo": "assets/partners/sitnika.webp",
+    "url": "https://www.twitch.tv/sitnika",
+    "backdrop": "dark",
+    "round": true
   }
 ]
