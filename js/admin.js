@@ -2,6 +2,21 @@
   const API_URL = 'https://functions.yandexcloud.net/d4ejp67aftq29hjcdf7q';
   const STORAGE_KEY = 'stint_admin_key';
   const PARTNER_PAYOUT_RATE = 3000;
+  const PORTAL_BASE_URL = 'https://stintacademy.ru/portal.html?token=';
+
+  const PLAN_LABELS = {
+    base: 'Базовый',
+    setups: 'Сетапы +',
+    engineer: 'Личный инженер'
+  };
+
+  const DEFAULT_EXPECTED_TYPES = [
+    'Телеметрия MoTeC + реплей',
+    'Телеметрия MoTeC',
+    'Хотлап (лидерборд)',
+    'Скрин онлайн-гонки',
+    'Текстовый отчет / тест'
+  ];
 
   const STATUS_ITEMS = [
     { value: 'all', label: 'Все', dotClass: '' },
@@ -41,11 +56,17 @@
   const tabCountLeads = document.getElementById('tabCountLeads');
   const tabCountPromos = document.getElementById('tabCountPromos');
   const tabCountPartners = document.getElementById('tabCountPartners');
+  const tabCountParticipants = document.getElementById('tabCountParticipants');
+  const tabCountModules = document.getElementById('tabCountModules');
+  const tabCountMaterials = document.getElementById('tabCountMaterials');
   const tabButtons = Array.from(document.querySelectorAll('.admin-tab-pill'));
   const tabPanels = {
     leads: document.getElementById('tabPanelLeads'),
     promos: document.getElementById('tabPanelPromos'),
-    partners: document.getElementById('tabPanelPartners')
+    partners: document.getElementById('tabPanelPartners'),
+    participants: document.getElementById('tabPanelParticipants'),
+    modules: document.getElementById('tabPanelModules'),
+    materials: document.getElementById('tabPanelMaterials')
   };
 
   const leadSearchInput = document.getElementById('leadSearchInput');
@@ -69,6 +90,47 @@
   const partnersTableBody = document.getElementById('partnersTableBody');
   const partnersEmpty = document.getElementById('partnersEmpty');
 
+  const createParticipantForm = document.getElementById('createParticipantForm');
+  const participantNameInput = document.getElementById('participantNameInput');
+  const participantTelegramInput = document.getElementById('participantTelegramInput');
+  const participantPlanSelect = document.getElementById('participantPlanSelect');
+  const createParticipantBtn = document.getElementById('createParticipantBtn');
+  const participantsTableWrap = document.getElementById('participantsTableWrap');
+  const participantsTableBody = document.getElementById('participantsTableBody');
+  const participantsEmpty = document.getElementById('participantsEmpty');
+
+  const moduleFormTitle = document.getElementById('moduleFormTitle');
+  const moduleCancelEditBtn = document.getElementById('moduleCancelEditBtn');
+  const moduleForm = document.getElementById('moduleForm');
+  const moduleIdInput = document.getElementById('moduleIdInput');
+  const moduleBlockInput = document.getElementById('moduleBlockInput');
+  const moduleOrderInput = document.getElementById('moduleOrderInput');
+  const moduleTitleInput = document.getElementById('moduleTitleInput');
+  const moduleYoutubeInput = document.getElementById('moduleYoutubeInput');
+  const moduleExpectedTypeSelect = document.getElementById('moduleExpectedTypeSelect');
+  const moduleTaskInput = document.getElementById('moduleTaskInput');
+  const moduleIsOpenInput = document.getElementById('moduleIsOpenInput');
+  const moduleSubmitBtn = document.getElementById('moduleSubmitBtn');
+  const moduleSubmitLabel = document.getElementById('moduleSubmitLabel');
+  const modulesTableWrap = document.getElementById('modulesTableWrap');
+  const modulesTableBody = document.getElementById('modulesTableBody');
+  const modulesEmpty = document.getElementById('modulesEmpty');
+
+  const materialFormTitle = document.getElementById('materialFormTitle');
+  const materialCancelEditBtn = document.getElementById('materialCancelEditBtn');
+  const materialForm = document.getElementById('materialForm');
+  const materialIdInput = document.getElementById('materialIdInput');
+  const materialOrderInput = document.getElementById('materialOrderInput');
+  const materialTitleInput = document.getElementById('materialTitleInput');
+  const materialUrlInput = document.getElementById('materialUrlInput');
+  const materialDescInput = document.getElementById('materialDescInput');
+  const materialIsActiveInput = document.getElementById('materialIsActiveInput');
+  const materialSubmitBtn = document.getElementById('materialSubmitBtn');
+  const materialSubmitLabel = document.getElementById('materialSubmitLabel');
+  const materialsTableWrap = document.getElementById('materialsTableWrap');
+  const materialsTableBody = document.getElementById('materialsTableBody');
+  const materialsEmpty = document.getElementById('materialsEmpty');
+
   const toastContainer = document.getElementById('toastContainer');
 
   const state = {
@@ -80,6 +142,10 @@
     leads: [],
     promos: [],
     partnerRequests: [],
+    participants: [],
+    modules: [],
+    materials: [],
+    editingModuleAssetsJson: '[]',
     pendingFiles: new Map()
   };
 
@@ -102,12 +168,28 @@
   }
 
   // Toast-уведомления
-  function showToast(message, type) {
+  function showToast(message, type, options) {
+    const opts = options || {};
     const toast = document.createElement('div');
     toast.className = 'admin-toast' + (type === 'success' ? ' is-success' : type === 'error' ? ' is-error' : '');
 
+    const contentBox = document.createElement('div');
+    contentBox.className = 'admin-toast-content';
+
     const textSpan = document.createElement('span');
     textSpan.textContent = message;
+    contentBox.appendChild(textSpan);
+
+    if (opts.actionLabel && typeof opts.onAction === 'function') {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'admin-toast-action';
+      actionBtn.textContent = opts.actionLabel;
+      actionBtn.addEventListener('click', () => {
+        opts.onAction(actionBtn);
+      });
+      contentBox.appendChild(actionBtn);
+    }
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -122,11 +204,12 @@
     };
 
     closeBtn.addEventListener('click', removeToast);
-    toast.appendChild(textSpan);
+    toast.appendChild(contentBox);
     toast.appendChild(closeBtn);
     toastContainer.appendChild(toast);
 
-    setTimeout(removeToast, 3800);
+    const timeoutMs = Number(opts.duration) > 0 ? Number(opts.duration) : 3800;
+    setTimeout(removeToast, timeoutMs);
   }
 
   // Запросы к API
@@ -275,6 +358,40 @@
     return '';
   }
 
+  function formatPlanLabel(rawPlan) {
+    const val = String(rawPlan || '').trim();
+    if (!val) return PLAN_LABELS.base;
+    const key = val.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(PLAN_LABELS, key)) {
+      return PLAN_LABELS[key];
+    }
+    return val;
+  }
+
+  function normalizePlanKey(rawPlan) {
+    const val = String(rawPlan || '').trim();
+    const lower = val.toLowerCase();
+    if (lower === 'base' || lower === 'базовый') return 'base';
+    if (lower === 'setups' || lower === 'сетапы +' || lower === 'сетапы+') return 'setups';
+    if (lower === 'engineer' || lower === 'личный инженер') return 'engineer';
+    return val || 'base';
+  }
+
+  function buildPortalUrl(participant) {
+    if (!participant) return '';
+    if (participant.portal_url) return String(participant.portal_url);
+    if (participant.access_token) {
+      return PORTAL_BASE_URL + encodeURIComponent(String(participant.access_token));
+    }
+    return '';
+  }
+
+  function findParticipantByLeadId(leadId) {
+    if (leadId === undefined || leadId === null || leadId === '') return null;
+    const target = String(leadId);
+    return state.participants.find((p) => p && p.lead_id && String(p.lead_id) === target) || null;
+  }
+
   function readFileAsBase64(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -384,6 +501,9 @@
     tabCountLeads.textContent = String(leads.length);
     tabCountPromos.textContent = String(promos.length);
     tabCountPartners.textContent = String(partnerRequests.length);
+    if (tabCountParticipants) tabCountParticipants.textContent = String(state.participants.length);
+    if (tabCountModules) tabCountModules.textContent = String(state.modules.length);
+    if (tabCountMaterials) tabCountMaterials.textContent = String(state.materials.length);
   }
 
   // Фильтрация заявок
@@ -771,8 +891,11 @@
       receiptBox.appendChild(fileNameLabel);
       tdReceipt.appendChild(receiptBox);
 
-      // 7. Действия (Сохранить + Удалить)
+      // 7. Действия (Сохранить + Удалить + Выдать доступ)
       const tdActions = createCell('Действия');
+      const actionsCol = document.createElement('div');
+      actionsCol.className = 'admin-lead-actions-col';
+
       const actionsBox = document.createElement('div');
       actionsBox.className = 'admin-row-actions';
 
@@ -861,7 +984,69 @@
 
       actionsBox.appendChild(saveBtn);
       actionsBox.appendChild(deleteBtn);
-      tdActions.appendChild(actionsBox);
+      actionsCol.appendChild(actionsBox);
+
+      const linkedParticipant = findParticipantByLeadId(leadId);
+      if (linkedParticipant) {
+        const portalUrl = buildPortalUrl(linkedParticipant);
+        const copyAccessBtn = document.createElement('button');
+        copyAccessBtn.type = 'button';
+        copyAccessBtn.className = 'btn btn-ghost admin-mini-btn admin-access-btn';
+        copyAccessBtn.textContent = 'Скопировать ссылку';
+        copyAccessBtn.addEventListener('click', () => {
+          copyText(portalUrl, copyAccessBtn, 'Скопировать ссылку');
+        });
+        actionsCol.appendChild(copyAccessBtn);
+      } else if (currentStatus === 'Оплачено' || currentStatus === 'Подтверждено') {
+        const grantBtn = document.createElement('button');
+        grantBtn.type = 'button';
+        grantBtn.className = 'btn btn-ghost admin-mini-btn admin-access-btn';
+        grantBtn.textContent = 'Выдать доступ';
+        grantBtn.addEventListener('click', async () => {
+          grantBtn.disabled = true;
+          grantBtn.textContent = 'Создание...';
+          try {
+            const payload = {
+              lead_id: leadId ? String(leadId) : '',
+              name: lead.name ? String(lead.name) : '',
+              telegram: lead.telegram ? String(lead.telegram) : '',
+              plan: normalizePlanKey(planText)
+            };
+            const res = await apiPost('admin_create_participant', payload);
+            const created = res.participant || {
+              id: res.id || '',
+              lead_id: payload.lead_id,
+              name: payload.name,
+              telegram: payload.telegram,
+              plan: payload.plan,
+              access_token: res.access_token || '',
+              active: true,
+              created_at: new Date().toISOString(),
+              portal_url: res.portal_url || (res.access_token ? PORTAL_BASE_URL + encodeURIComponent(res.access_token) : '')
+            };
+            state.participants.unshift(created);
+            renderKpisAndCounts();
+            renderParticipantsTable();
+            renderLeadsTable();
+
+            const createdUrl = buildPortalUrl(created);
+            showToast('Доступ в кабинет создан', 'success', {
+              actionLabel: 'Скопировать ссылку',
+              duration: 9000,
+              onAction: (toastBtn) => copyText(createdUrl, toastBtn, 'Скопировать ссылку')
+            });
+          } catch (err) {
+            if (!handleAuthError(err)) {
+              showToast(err.message || 'Не удалось выдать доступ', 'error');
+            }
+            grantBtn.disabled = false;
+            grantBtn.textContent = 'Выдать доступ';
+          }
+        });
+        actionsCol.appendChild(grantBtn);
+      }
+
+      tdActions.appendChild(actionsCol);
 
       tr.appendChild(tdMeta);
       tr.appendChild(tdClient);
@@ -1178,6 +1363,452 @@
     });
   }
 
+  // Вкладка «Участники»
+  function renderParticipantsTable() {
+    if (!participantsTableBody) return;
+    participantsTableBody.textContent = '';
+
+    if (state.participants.length === 0) {
+      participantsTableWrap.hidden = true;
+      participantsEmpty.hidden = false;
+      return;
+    }
+
+    participantsTableWrap.hidden = false;
+    participantsEmpty.hidden = true;
+
+    state.participants.forEach((participant) => {
+      const tr = document.createElement('tr');
+      const isActive = participant.active !== false;
+      const portalUrl = buildPortalUrl(participant);
+
+      // 1. Участник (имя + дата создания)
+      const tdName = createCell('Участник');
+      const nameBox = document.createElement('div');
+      nameBox.className = 'admin-client-cell';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'admin-client-name';
+      nameSpan.textContent = participant.name ? String(participant.name) : '-';
+      nameBox.appendChild(nameSpan);
+
+      if (participant.created_at) {
+        const dateSpan = document.createElement('span');
+        dateSpan.className = 'admin-lead-date';
+        dateSpan.textContent = formatDate(participant.created_at);
+        nameBox.appendChild(dateSpan);
+      }
+      tdName.appendChild(nameBox);
+
+      // 2. Telegram
+      const tdTg = createCell('Telegram');
+      const tgUsername = cleanTelegramHandle(participant.telegram);
+      if (tgUsername) {
+        const tgLink = document.createElement('a');
+        tgLink.className = 'admin-tg-link';
+        tgLink.href = 'https://t.me/' + encodeURIComponent(tgUsername);
+        tgLink.target = '_blank';
+        tgLink.rel = 'noopener noreferrer';
+        tgLink.textContent = '@' + tgUsername;
+        tdTg.appendChild(tgLink);
+      } else {
+        tdTg.textContent = participant.telegram ? String(participant.telegram) : '-';
+      }
+
+      // 3. Тариф
+      const tdPlan = createCell('Тариф');
+      const planBadge = document.createElement('span');
+      planBadge.className = 'admin-plan-pill';
+      planBadge.textContent = formatPlanLabel(participant.plan);
+      tdPlan.appendChild(planBadge);
+
+      // 4. Статус
+      const tdStatus = createCell('Статус');
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'admin-status-badge ' + (isActive ? 'is-active' : 'is-disabled');
+      statusBadge.textContent = isActive ? 'Активен' : 'Отключен';
+      tdStatus.appendChild(statusBadge);
+
+      // 5. Доступ и управление
+      const tdActions = createCell('Доступ и управление');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-promo-actions';
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-ghost admin-mini-btn';
+      copyBtn.textContent = 'Скопировать ссылку';
+      copyBtn.addEventListener('click', () => {
+        copyText(portalUrl, copyBtn, 'Скопировать ссылку');
+      });
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn btn-ghost admin-mini-btn';
+      toggleBtn.textContent = isActive ? 'Отключить' : 'Включить';
+      toggleBtn.addEventListener('click', async () => {
+        if (!participant.id) return;
+        const targetActive = !isActive;
+        toggleBtn.disabled = true;
+        try {
+          await apiPost('admin_toggle_participant', {
+            participant_id: participant.id,
+            active: targetActive
+          });
+          participant.active = targetActive;
+          renderParticipantsTable();
+          showToast(targetActive ? 'Доступ участника включен' : 'Доступ участника отключен', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось изменить статус доступа', 'error');
+          }
+        } finally {
+          toggleBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(copyBtn);
+      actionsBox.appendChild(toggleBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdName);
+      tr.appendChild(tdTg);
+      tr.appendChild(tdPlan);
+      tr.appendChild(tdStatus);
+      tr.appendChild(tdActions);
+      participantsTableBody.appendChild(tr);
+    });
+  }
+
+  // Вкладка «Модули»
+  function resetModuleForm() {
+    if (!moduleForm) return;
+    moduleForm.reset();
+    moduleIdInput.value = '';
+    moduleBlockInput.value = '1';
+    moduleOrderInput.value = String(state.modules.length + 1);
+    moduleIsOpenInput.checked = false;
+    state.editingModuleAssetsJson = '[]';
+    moduleFormTitle.textContent = 'НОВЫЙ МОДУЛЬ';
+    moduleSubmitLabel.textContent = 'Сохранить модуль';
+    moduleCancelEditBtn.hidden = true;
+  }
+
+  function ensureExpectedTypeOption(val) {
+    if (!val || !moduleExpectedTypeSelect) return;
+    const exists = Array.from(moduleExpectedTypeSelect.options).some((o) => o.value === val);
+    if (!exists) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = val;
+      moduleExpectedTypeSelect.appendChild(opt);
+    }
+  }
+
+  function fillModuleFormForEdit(mod) {
+    if (!moduleForm || !mod) return;
+    moduleIdInput.value = mod.id || '';
+    moduleBlockInput.value = String(mod.block_num || 1);
+    moduleOrderInput.value = String(mod.order_num || 1);
+    moduleTitleInput.value = mod.title || '';
+    moduleYoutubeInput.value = mod.youtube_url || '';
+    moduleTaskInput.value = mod.task_text || '';
+    const expType = mod.expected_type || DEFAULT_EXPECTED_TYPES[0];
+    ensureExpectedTypeOption(expType);
+    moduleExpectedTypeSelect.value = expType;
+    moduleIsOpenInput.checked = Boolean(mod.is_open);
+    state.editingModuleAssetsJson = mod.assets_json || '[]';
+
+    moduleFormTitle.textContent = 'РЕДАКТИРОВАНИЕ МОДУЛЯ';
+    moduleSubmitLabel.textContent = 'Сохранить изменения';
+    moduleCancelEditBtn.hidden = false;
+    moduleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    moduleTitleInput.focus();
+  }
+
+  function getSortedModules() {
+    return state.modules.slice().sort((a, b) => {
+      const blockDiff = (Number(a.block_num) || 0) - (Number(b.block_num) || 0);
+      if (blockDiff !== 0) return blockDiff;
+      const orderDiff = (Number(a.order_num) || 0) - (Number(b.order_num) || 0);
+      if (orderDiff !== 0) return orderDiff;
+      return String(a.title || '').localeCompare(String(b.title || ''), 'ru');
+    });
+  }
+
+  function renderModulesTable() {
+    if (!modulesTableBody) return;
+    modulesTableBody.textContent = '';
+
+    const sorted = getSortedModules();
+    if (sorted.length === 0) {
+      modulesTableWrap.hidden = true;
+      modulesEmpty.hidden = false;
+      return;
+    }
+
+    modulesTableWrap.hidden = false;
+    modulesEmpty.hidden = true;
+
+    sorted.forEach((mod) => {
+      const tr = document.createElement('tr');
+      const isOpen = Boolean(mod.is_open);
+
+      // 1. Блок и номер
+      const tdBlock = createCell('Блок и номер');
+      const blockBadge = document.createElement('span');
+      blockBadge.className = 'admin-block-badge';
+      blockBadge.textContent = `Блок ${Number(mod.block_num) || 1} \u2022 №${Number(mod.order_num) || 1}`;
+      tdBlock.appendChild(blockBadge);
+
+      // 2. Модуль (название, YouTube, краткий текст задания)
+      const tdInfo = createCell('Модуль');
+      const infoBox = document.createElement('div');
+      infoBox.className = 'admin-item-cell';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'admin-item-title';
+      titleSpan.textContent = mod.title || '-';
+      infoBox.appendChild(titleSpan);
+
+      const validYoutube = safeHttpUrl(mod.youtube_url);
+      if (validYoutube) {
+        const ytLink = document.createElement('a');
+        ytLink.className = 'admin-tg-link';
+        ytLink.href = validYoutube;
+        ytLink.target = '_blank';
+        ytLink.rel = 'noopener noreferrer';
+        ytLink.textContent = 'Открыть ролик YouTube';
+        infoBox.appendChild(ytLink);
+      }
+
+      if (mod.task_text && String(mod.task_text).trim()) {
+        const descP = document.createElement('p');
+        descP.className = 'admin-item-desc';
+        descP.textContent = String(mod.task_text).trim();
+        infoBox.appendChild(descP);
+      }
+      tdInfo.appendChild(infoBox);
+
+      // 3. Формат сдачи
+      const tdExpected = createCell('Формат сдачи');
+      const expBadge = document.createElement('span');
+      expBadge.className = 'admin-expected-badge';
+      expBadge.textContent = mod.expected_type || '-';
+      tdExpected.appendChild(expBadge);
+
+      // 4. Статус
+      const tdStatus = createCell('Статус');
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'admin-status-badge ' + (isOpen ? 'is-active' : 'is-disabled');
+      statusBadge.textContent = isOpen ? 'Открыт' : 'Скрыт';
+      tdStatus.appendChild(statusBadge);
+
+      // 5. Управление
+      const tdActions = createCell('Управление');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-promo-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-ghost admin-mini-btn';
+      editBtn.textContent = 'Редактировать';
+      editBtn.addEventListener('click', () => fillModuleFormForEdit(mod));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-ghost admin-mini-btn is-danger';
+      deleteBtn.textContent = 'Удалить';
+      deleteBtn.addEventListener('click', async () => {
+        if (!mod.id) return;
+        const label = mod.title ? String(mod.title) : '#' + mod.id;
+        if (!window.confirm(`Удалить модуль "${label}"?`)) return;
+
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_module', { module_id: mod.id });
+          state.modules = state.modules.filter((item) => item.id !== mod.id);
+          if (moduleIdInput && moduleIdInput.value === mod.id) {
+            resetModuleForm();
+          }
+          renderKpisAndCounts();
+          renderModulesTable();
+          showToast('Модуль удален', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить модуль', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(editBtn);
+      actionsBox.appendChild(deleteBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdBlock);
+      tr.appendChild(tdInfo);
+      tr.appendChild(tdExpected);
+      tr.appendChild(tdStatus);
+      tr.appendChild(tdActions);
+      modulesTableBody.appendChild(tr);
+    });
+  }
+
+  // Вкладка «Материалы»
+  function resetMaterialForm() {
+    if (!materialForm) return;
+    materialForm.reset();
+    materialIdInput.value = '';
+    materialOrderInput.value = String(state.materials.length + 1);
+    materialIsActiveInput.checked = true;
+    materialFormTitle.textContent = 'НОВЫЙ МАТЕРИАЛ';
+    materialSubmitLabel.textContent = 'Сохранить материал';
+    materialCancelEditBtn.hidden = true;
+  }
+
+  function fillMaterialFormForEdit(mat) {
+    if (!materialForm || !mat) return;
+    materialIdInput.value = mat.id || '';
+    materialOrderInput.value = String(mat.order_num || 1);
+    materialTitleInput.value = mat.title || '';
+    materialUrlInput.value = mat.url || '';
+    materialDescInput.value = mat.description || '';
+    materialIsActiveInput.checked = Boolean(mat.is_active);
+
+    materialFormTitle.textContent = 'РЕДАКТИРОВАНИЕ МАТЕРИАЛА';
+    materialSubmitLabel.textContent = 'Сохранить изменения';
+    materialCancelEditBtn.hidden = false;
+    materialForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    materialTitleInput.focus();
+  }
+
+  function getSortedMaterials() {
+    return state.materials.slice().sort((a, b) => {
+      const orderDiff = (Number(a.order_num) || 0) - (Number(b.order_num) || 0);
+      if (orderDiff !== 0) return orderDiff;
+      return String(a.title || '').localeCompare(String(b.title || ''), 'ru');
+    });
+  }
+
+  function renderMaterialsTable() {
+    if (!materialsTableBody) return;
+    materialsTableBody.textContent = '';
+
+    const sorted = getSortedMaterials();
+    if (sorted.length === 0) {
+      materialsTableWrap.hidden = true;
+      materialsEmpty.hidden = false;
+      return;
+    }
+
+    materialsTableWrap.hidden = false;
+    materialsEmpty.hidden = true;
+
+    sorted.forEach((mat) => {
+      const tr = document.createElement('tr');
+      const isActive = Boolean(mat.is_active);
+
+      // 1. Порядковый номер
+      const tdOrder = createCell('№');
+      const orderSpan = document.createElement('span');
+      orderSpan.className = 'admin-order-num';
+      orderSpan.textContent = '#' + String(Number(mat.order_num) || 1);
+      tdOrder.appendChild(orderSpan);
+
+      // 2. Материал (название + описание)
+      const tdInfo = createCell('Материал');
+      const infoBox = document.createElement('div');
+      infoBox.className = 'admin-item-cell';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'admin-item-title';
+      titleSpan.textContent = mat.title || '-';
+      infoBox.appendChild(titleSpan);
+
+      if (mat.description && String(mat.description).trim()) {
+        const descP = document.createElement('p');
+        descP.className = 'admin-item-desc';
+        descP.textContent = String(mat.description).trim();
+        infoBox.appendChild(descP);
+      }
+      tdInfo.appendChild(infoBox);
+
+      // 3. Ссылка
+      const tdUrl = createCell('Ссылка');
+      const validUrl = safeHttpUrl(mat.url);
+      if (validUrl) {
+        const link = document.createElement('a');
+        link.className = 'admin-resource-link';
+        link.href = validUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = String(mat.url);
+        tdUrl.appendChild(link);
+      } else {
+        tdUrl.textContent = mat.url ? String(mat.url) : '-';
+      }
+
+      // 4. Статус
+      const tdStatus = createCell('Статус');
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'admin-status-badge ' + (isActive ? 'is-active' : 'is-disabled');
+      statusBadge.textContent = isActive ? 'Показан' : 'Скрыт';
+      tdStatus.appendChild(statusBadge);
+
+      // 5. Управление
+      const tdActions = createCell('Управление');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-promo-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-ghost admin-mini-btn';
+      editBtn.textContent = 'Редактировать';
+      editBtn.addEventListener('click', () => fillMaterialFormForEdit(mat));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-ghost admin-mini-btn is-danger';
+      deleteBtn.textContent = 'Удалить';
+      deleteBtn.addEventListener('click', async () => {
+        if (!mat.id) return;
+        const label = mat.title ? String(mat.title) : '#' + mat.id;
+        if (!window.confirm(`Удалить материал "${label}"?`)) return;
+
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_material', { material_id: mat.id });
+          state.materials = state.materials.filter((item) => item.id !== mat.id);
+          if (materialIdInput && materialIdInput.value === mat.id) {
+            resetMaterialForm();
+          }
+          renderKpisAndCounts();
+          renderMaterialsTable();
+          showToast('Материал удален', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить материал', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(editBtn);
+      actionsBox.appendChild(deleteBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdOrder);
+      tr.appendChild(tdInfo);
+      tr.appendChild(tdUrl);
+      tr.appendChild(tdStatus);
+      tr.appendChild(tdActions);
+      materialsTableBody.appendChild(tr);
+    });
+  }
+
   // Полный рендер панели
   function renderAll() {
     renderKpisAndCounts();
@@ -1186,6 +1817,9 @@
     renderLeadsTable();
     renderPromosTable();
     renderPartnersTable();
+    renderParticipantsTable();
+    renderModulesTable();
+    renderMaterialsTable();
   }
 
   // Загрузка данных
@@ -1212,6 +1846,23 @@
       state.partnerRequests = Array.isArray(data.partner_requests)
         ? data.partner_requests
         : (Array.isArray(data.partners) ? data.partners : []);
+
+      // Подгружаем данные новых вкладок параллельно
+      const [participantsRes, modulesRes, materialsRes] = await Promise.allSettled([
+        apiPost('admin_participants_list', {}, key),
+        apiPost('admin_modules_list', {}, key),
+        apiPost('admin_materials_list', {}, key)
+      ]);
+
+      if (participantsRes.status === 'fulfilled' && Array.isArray(participantsRes.value.participants)) {
+        state.participants = participantsRes.value.participants;
+      }
+      if (modulesRes.status === 'fulfilled' && Array.isArray(modulesRes.value.modules)) {
+        state.modules = modulesRes.value.modules;
+      }
+      if (materialsRes.status === 'fulfilled' && Array.isArray(materialsRes.value.materials)) {
+        state.materials = materialsRes.value.materials;
+      }
 
       renderAll();
       showView('dashboard');
@@ -1242,7 +1893,13 @@
     state.leads = [];
     state.promos = [];
     state.partnerRequests = [];
+    state.participants = [];
+    state.modules = [];
+    state.materials = [];
+    state.editingModuleAssetsJson = '[]';
     state.pendingFiles.clear();
+    resetModuleForm();
+    resetMaterialForm();
     if (adminKeyInput) adminKeyInput.value = '';
     showView('login');
     if (errorMessage) {
@@ -1353,6 +2010,189 @@
       createPromoBtn.disabled = false;
     }
   });
+
+  if (createParticipantForm) {
+    createParticipantForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = participantNameInput.value.trim();
+      const telegram = participantTelegramInput.value.trim();
+      const plan = participantPlanSelect.value || 'base';
+
+      if (!name) {
+        showToast('Укажите имя участника', 'error');
+        participantNameInput.focus();
+        return;
+      }
+
+      createParticipantBtn.disabled = true;
+      try {
+        const res = await apiPost('admin_create_participant', {
+          name,
+          telegram,
+          plan
+        });
+        const created = res.participant || {
+          id: res.id || '',
+          lead_id: '',
+          name,
+          telegram,
+          plan,
+          access_token: res.access_token || '',
+          active: true,
+          created_at: new Date().toISOString(),
+          portal_url: res.portal_url || (res.access_token ? PORTAL_BASE_URL + encodeURIComponent(res.access_token) : '')
+        };
+        state.participants.unshift(created);
+        createParticipantForm.reset();
+        participantPlanSelect.value = 'base';
+        renderKpisAndCounts();
+        renderParticipantsTable();
+
+        const createdUrl = buildPortalUrl(created);
+        showToast('Участник добавлен', 'success', {
+          actionLabel: 'Скопировать ссылку',
+          duration: 9000,
+          onAction: (toastBtn) => copyText(createdUrl, toastBtn, 'Скопировать ссылку')
+        });
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          showToast(err.message || 'Не удалось добавить участника', 'error');
+        }
+      } finally {
+        createParticipantBtn.disabled = false;
+      }
+    });
+  }
+
+  if (moduleCancelEditBtn) {
+    moduleCancelEditBtn.addEventListener('click', resetModuleForm);
+  }
+
+  if (moduleForm) {
+    moduleForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const existingId = moduleIdInput.value.trim();
+      const blockNum = Number(moduleBlockInput.value);
+      const orderNum = Number(moduleOrderInput.value);
+      const title = moduleTitleInput.value.trim();
+      const youtubeUrl = moduleYoutubeInput.value.trim();
+      const taskText = moduleTaskInput.value;
+      const expectedType = moduleExpectedTypeSelect.value;
+      const isOpen = moduleIsOpenInput.checked;
+
+      if (!title) {
+        showToast('Укажите название модуля', 'error');
+        moduleTitleInput.focus();
+        return;
+      }
+      if (!Number.isInteger(blockNum) || blockNum < 1 || blockNum > 4) {
+        showToast('Номер блока должен быть от 1 до 4', 'error');
+        moduleBlockInput.focus();
+        return;
+      }
+      if (!Number.isInteger(orderNum) || orderNum < 1) {
+        showToast('Укажите корректный порядковый номер модуля', 'error');
+        moduleOrderInput.focus();
+        return;
+      }
+
+      const payload = {
+        block_num: blockNum,
+        order_num: orderNum,
+        title,
+        youtube_url: youtubeUrl,
+        task_text: taskText,
+        expected_type: expectedType,
+        is_open: isOpen
+      };
+      if (existingId) {
+        payload.id = existingId;
+        payload.assets_json = state.editingModuleAssetsJson || '[]';
+      }
+
+      moduleSubmitBtn.disabled = true;
+      try {
+        const res = await apiPost('admin_save_module', payload);
+        const saved = res.module || Object.assign({ id: res.id || existingId }, payload);
+        const idx = state.modules.findIndex((item) => item.id === saved.id);
+        if (idx >= 0) {
+          state.modules[idx] = saved;
+        } else {
+          state.modules.push(saved);
+        }
+        resetModuleForm();
+        renderKpisAndCounts();
+        renderModulesTable();
+        showToast(existingId ? 'Модуль обновлен' : 'Модуль создан', 'success');
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          showToast(err.message || 'Не удалось сохранить модуль', 'error');
+        }
+      } finally {
+        moduleSubmitBtn.disabled = false;
+      }
+    });
+  }
+
+  if (materialCancelEditBtn) {
+    materialCancelEditBtn.addEventListener('click', resetMaterialForm);
+  }
+
+  if (materialForm) {
+    materialForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const existingId = materialIdInput.value.trim();
+      const orderNum = Number(materialOrderInput.value);
+      const title = materialTitleInput.value.trim();
+      const description = materialDescInput.value.trim();
+      const url = materialUrlInput.value.trim();
+      const isActive = materialIsActiveInput.checked;
+
+      if (!title) {
+        showToast('Укажите название материала', 'error');
+        materialTitleInput.focus();
+        return;
+      }
+      if (!Number.isInteger(orderNum) || orderNum < 1) {
+        showToast('Укажите корректный порядковый номер материала', 'error');
+        materialOrderInput.focus();
+        return;
+      }
+
+      const payload = {
+        order_num: orderNum,
+        title,
+        description,
+        url,
+        is_active: isActive
+      };
+      if (existingId) {
+        payload.id = existingId;
+      }
+
+      materialSubmitBtn.disabled = true;
+      try {
+        const res = await apiPost('admin_save_material', payload);
+        const saved = res.material || Object.assign({ id: res.id || existingId }, payload);
+        const idx = state.materials.findIndex((item) => item.id === saved.id);
+        if (idx >= 0) {
+          state.materials[idx] = saved;
+        } else {
+          state.materials.push(saved);
+        }
+        resetMaterialForm();
+        renderKpisAndCounts();
+        renderMaterialsTable();
+        showToast(existingId ? 'Материал обновлен' : 'Материал добавлен', 'success');
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          showToast(err.message || 'Не удалось сохранить материал', 'error');
+        }
+      } finally {
+        materialSubmitBtn.disabled = false;
+      }
+    });
+  }
 
   // Инициализация
   const savedKey = sessionStorage.getItem(STORAGE_KEY);

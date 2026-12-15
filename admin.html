@@ -145,6 +145,36 @@
           >
             Заявки партнеров <span id="tabCountPartners" class="admin-tab-count">0</span>
           </button>
+          <button
+            type="button"
+            class="admin-tab-pill"
+            data-tab="participants"
+            role="tab"
+            aria-selected="false"
+            id="tabBtnParticipants"
+          >
+            Участники <span id="tabCountParticipants" class="admin-tab-count">0</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab-pill"
+            data-tab="modules"
+            role="tab"
+            aria-selected="false"
+            id="tabBtnModules"
+          >
+            Модули <span id="tabCountModules" class="admin-tab-count">0</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab-pill"
+            data-tab="materials"
+            role="tab"
+            aria-selected="false"
+            id="tabBtnMaterials"
+          >
+            Материалы <span id="tabCountMaterials" class="admin-tab-count">0</span>
+          </button>
         </div>
 
         <!-- Вкладка: Заявки -->
@@ -300,6 +330,299 @@
 
             <div id="partnersEmpty" class="admin-empty" hidden>
               Заявок на партнерство пока нет.
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка: Участники -->
+        <div id="tabPanelParticipants" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnParticipants" hidden>
+          <div class="admin-stack">
+            <div class="admin-card admin-form-card">
+              <div class="admin-card-head">
+                <h2 class="h-display h3">ДОБАВИТЬ УЧАСТНИКА</h2>
+              </div>
+              <form id="createParticipantForm" class="admin-participant-form" novalidate>
+                <div class="admin-field">
+                  <label for="participantNameInput" class="admin-field-label">Имя</label>
+                  <input
+                    type="text"
+                    id="participantNameInput"
+                    class="input admin-input-compact"
+                    placeholder="Имя участника"
+                    autocomplete="off"
+                    required
+                  >
+                </div>
+                <div class="admin-field">
+                  <label for="participantTelegramInput" class="admin-field-label">Telegram</label>
+                  <input
+                    type="text"
+                    id="participantTelegramInput"
+                    class="input admin-input-compact"
+                    placeholder="@username"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+                <div class="admin-field">
+                  <label for="participantPlanSelect" class="admin-field-label">Тариф</label>
+                  <select id="participantPlanSelect" class="input admin-input-compact admin-select-input">
+                    <option value="base">Базовый</option>
+                    <option value="setups">Сетапы +</option>
+                    <option value="engineer">Личный инженер</option>
+                  </select>
+                </div>
+                <div class="admin-field admin-field-submit">
+                  <button type="submit" id="createParticipantBtn" class="btn btn-primary admin-btn-create">
+                    <span>Добавить участника</span>
+                    <span class="btn-circle" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                        <path d="M12 5v14M5 12h14"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-card admin-panel-card">
+              <div id="participantsTableWrap" class="admin-table-wrap">
+                <table class="admin-table admin-participants-table">
+                  <thead>
+                    <tr>
+                      <th>Участник</th>
+                      <th>Telegram</th>
+                      <th>Тариф</th>
+                      <th>Статус</th>
+                      <th>Доступ и управление</th>
+                    </tr>
+                  </thead>
+                  <tbody id="participantsTableBody"></tbody>
+                </table>
+              </div>
+
+              <div id="participantsEmpty" class="admin-empty" hidden>
+                Участников пока нет. Добавьте первого участника в форме выше или выдайте доступ из вкладки «Заявки».
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка: Модули -->
+        <div id="tabPanelModules" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnModules" hidden>
+          <div class="admin-stack">
+            <div class="admin-card admin-form-card">
+              <div class="admin-card-head">
+                <h2 id="moduleFormTitle" class="h-display h3">НОВЫЙ МОДУЛЬ</h2>
+                <button type="button" id="moduleCancelEditBtn" class="btn btn-ghost admin-mini-btn" hidden>
+                  Отменить редактирование
+                </button>
+              </div>
+              <form id="moduleForm" class="admin-editor-form" novalidate>
+                <input type="hidden" id="moduleIdInput" value="">
+                <div class="admin-form-grid admin-form-grid--module">
+                  <div class="admin-field">
+                    <label for="moduleBlockInput" class="admin-field-label">Номер блока (1-4)</label>
+                    <input
+                      type="number"
+                      id="moduleBlockInput"
+                      class="input admin-input-compact"
+                      min="1"
+                      max="4"
+                      step="1"
+                      value="1"
+                      required
+                    >
+                  </div>
+                  <div class="admin-field">
+                    <label for="moduleOrderInput" class="admin-field-label">Порядковый номер</label>
+                    <input
+                      type="number"
+                      id="moduleOrderInput"
+                      class="input admin-input-compact"
+                      min="1"
+                      step="1"
+                      value="1"
+                      required
+                    >
+                  </div>
+                  <div class="admin-field admin-field-span-2">
+                    <label for="moduleTitleInput" class="admin-field-label">Название модуля</label>
+                    <input
+                      type="text"
+                      id="moduleTitleInput"
+                      class="input admin-input-compact"
+                      placeholder="Например: Техника торможения и трейл-брейкинг"
+                      autocomplete="off"
+                      required
+                    >
+                  </div>
+                  <div class="admin-field admin-field-span-2">
+                    <label for="moduleYoutubeInput" class="admin-field-label">Ссылка на ролик YouTube</label>
+                    <input
+                      type="url"
+                      id="moduleYoutubeInput"
+                      class="input admin-input-compact"
+                      placeholder="https://www.youtube.com/watch?v=..."
+                      autocomplete="off"
+                      spellcheck="false"
+                    >
+                  </div>
+                  <div class="admin-field admin-field-span-2">
+                    <label for="moduleExpectedTypeSelect" class="admin-field-label">Формат сдачи</label>
+                    <select id="moduleExpectedTypeSelect" class="input admin-input-compact admin-select-input">
+                      <option value="Телеметрия MoTeC + реплей">Телеметрия MoTeC + реплей</option>
+                      <option value="Телеметрия MoTeC">Телеметрия MoTeC</option>
+                      <option value="Хотлап (лидерборд)">Хотлап (лидерборд)</option>
+                      <option value="Скрин онлайн-гонки">Скрин онлайн-гонки</option>
+                      <option value="Текстовый отчет / тест">Текстовый отчет / тест</option>
+                    </select>
+                  </div>
+                  <div class="admin-field admin-field-full">
+                    <label for="moduleTaskInput" class="admin-field-label">Текст задания</label>
+                    <textarea
+                      id="moduleTaskInput"
+                      class="input admin-textarea"
+                      rows="4"
+                      placeholder="Опишите задачу, ориентиры по телеметрии и критерии разбора..."
+                    ></textarea>
+                  </div>
+                </div>
+
+                <div class="admin-form-footer">
+                  <label class="admin-checkbox-label">
+                    <input type="checkbox" id="moduleIsOpenInput" class="admin-checkbox">
+                    <span>Открыт участникам</span>
+                  </label>
+                  <button type="submit" id="moduleSubmitBtn" class="btn btn-primary admin-btn-create">
+                    <span id="moduleSubmitLabel">Сохранить модуль</span>
+                    <span class="btn-circle" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                        <path d="M5 13l4 4L19 7"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-card admin-panel-card">
+              <div id="modulesTableWrap" class="admin-table-wrap">
+                <table class="admin-table admin-modules-table">
+                  <thead>
+                    <tr>
+                      <th>Блок и номер</th>
+                      <th>Модуль</th>
+                      <th>Формат сдачи</th>
+                      <th>Статус</th>
+                      <th>Управление</th>
+                    </tr>
+                  </thead>
+                  <tbody id="modulesTableBody"></tbody>
+                </table>
+              </div>
+
+              <div id="modulesEmpty" class="admin-empty" hidden>
+                Модулей пока нет. Создайте первый модуль программы в форме выше.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка: Материалы -->
+        <div id="tabPanelMaterials" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnMaterials" hidden>
+          <div class="admin-stack">
+            <div class="admin-card admin-form-card">
+              <div class="admin-card-head">
+                <h2 id="materialFormTitle" class="h-display h3">НОВЫЙ МАТЕРИАЛ</h2>
+                <button type="button" id="materialCancelEditBtn" class="btn btn-ghost admin-mini-btn" hidden>
+                  Отменить редактирование
+                </button>
+              </div>
+              <form id="materialForm" class="admin-editor-form" novalidate>
+                <input type="hidden" id="materialIdInput" value="">
+                <div class="admin-form-grid admin-form-grid--material">
+                  <div class="admin-field">
+                    <label for="materialOrderInput" class="admin-field-label">Порядковый номер</label>
+                    <input
+                      type="number"
+                      id="materialOrderInput"
+                      class="input admin-input-compact"
+                      min="1"
+                      step="1"
+                      value="1"
+                      required
+                    >
+                  </div>
+                  <div class="admin-field admin-field-span-2">
+                    <label for="materialTitleInput" class="admin-field-label">Название</label>
+                    <input
+                      type="text"
+                      id="materialTitleInput"
+                      class="input admin-input-compact"
+                      placeholder="Например: База сетапов и эталонные логи Артема"
+                      autocomplete="off"
+                      required
+                    >
+                  </div>
+                  <div class="admin-field admin-field-span-2">
+                    <label for="materialUrlInput" class="admin-field-label">Ссылка</label>
+                    <input
+                      type="url"
+                      id="materialUrlInput"
+                      class="input admin-input-compact"
+                      placeholder="https://..."
+                      autocomplete="off"
+                      spellcheck="false"
+                    >
+                  </div>
+                  <div class="admin-field admin-field-full">
+                    <label for="materialDescInput" class="admin-field-label">Краткое описание</label>
+                    <textarea
+                      id="materialDescInput"
+                      class="input admin-textarea"
+                      rows="3"
+                      placeholder="База сетапов, шаблон MoTeC или эталонные логи Артема..."
+                    ></textarea>
+                  </div>
+                </div>
+
+                <div class="admin-form-footer">
+                  <label class="admin-checkbox-label">
+                    <input type="checkbox" id="materialIsActiveInput" class="admin-checkbox" checked>
+                    <span>Показывать участникам</span>
+                  </label>
+                  <button type="submit" id="materialSubmitBtn" class="btn btn-primary admin-btn-create">
+                    <span id="materialSubmitLabel">Сохранить материал</span>
+                    <span class="btn-circle" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                        <path d="M5 13l4 4L19 7"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-card admin-panel-card">
+              <div id="materialsTableWrap" class="admin-table-wrap">
+                <table class="admin-table admin-materials-table">
+                  <thead>
+                    <tr>
+                      <th>№</th>
+                      <th>Материал</th>
+                      <th>Ссылка</th>
+                      <th>Статус</th>
+                      <th>Управление</th>
+                    </tr>
+                  </thead>
+                  <tbody id="materialsTableBody"></tbody>
+                </table>
+              </div>
+
+              <div id="materialsEmpty" class="admin-empty" hidden>
+                Материалов пока нет. Добавьте базу сетапов, шаблон MoTeC или эталонные логи Артема в форме выше.
+              </div>
             </div>
           </div>
         </div>
