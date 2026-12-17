@@ -53,11 +53,11 @@
       </a>
 
       <nav class="nav-desktop">
-        <a href="#system">Подход</a>
+        <a href="#video">Разбор</a>
         <a href="#included">Состав</a>
         <a href="#program">Программа</a>
         <a href="#leaderboard">Лидерборд</a>
-        <a href="#mentor">Эксперт</a>
+        <a href="#mentor">Тренер</a>
         <a href="#faq">Вопросы</a>
         <a href="#apply">Тарифы</a>
         <a href="partners.html">Партнерам</a>
@@ -105,9 +105,9 @@
         <p class="gn-group-title">Программа</p>
         <ul class="gn-list">
           <li>
-            <a class="gn-link" href="#system">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12l9-9 9 9M5 10v10h14V10"/></svg>
-              <span>Подход</span>
+            <a class="gn-link" href="#video">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5"/></svg>
+              <span>Разбор</span>
             </a>
           </li>
           <li>
@@ -131,7 +131,7 @@
           <li>
             <a class="gn-link" href="#mentor">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/></svg>
-              <span>Эксперт</span>
+              <span>Тренер</span>
             </a>
           </li>
           <li>
@@ -183,14 +183,14 @@
       <div class="container">
         <div class="hero-grid">
           <div class="hero-copy">
-            <span class="kicker hero-reveal">10-недельная программа • Старт 1-го потока 15 января</span>
-            <h1 class="h-display h1 hero-reveal">
-              ПРОГРАММА <span class="text-accent">LMGT3</span><br>
-              В LE MANS ULTIMATE
+            <span class="kicker hero-kicker hero-reveal">10 НЕДЕЛЬ • СТАРТ 15 ЯНВАРЯ • ТРЕНЕР: АРТЕМ МАНИША</span>
+            <h1 class="h-display h1 hero-title hero-reveal">
+              <span>СКОРОСТЬ В <span class="text-accent">LMGT3</span></span>
+              <span>ЧЕРЕЗ ДАННЫЕ</span>
             </h1>
 
             <p class="lead hero-lead hero-reveal hero-reveal-d1">
-              Физика шин, телеметрия Motec i2 Pro и банк сетапов. Скорость через данные, а не слепой накат кругов.
+              Новый руль не поедет за тебя сам. Делаем пилотов быстрыми за счет физики, телеметрии, практик и Pro-сетапов.
             </p>
           </div>
 
@@ -202,23 +202,76 @@
           </div>
 
           <div class="hero-actions hero-reveal hero-reveal-d2">
-            <a href="#apply" class="btn btn-primary">
-              <span>Выбрать тариф</span>
+            <a href="#video" class="btn btn-primary">
+              <span>Смотреть разбор (20 мин)</span>
               <span class="btn-circle">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
                   <path d="M7 17L17 7M17 7H8M17 7V16"/>
                 </svg>
               </span>
             </a>
-            <a href="https://t.me/stintacademy?direct" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">
-              Написать в Телеграм
+            <a href="#apply" class="btn btn-ghost">
+              Выбрать тариф
             </a>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Наш подход -->
+    <!-- База пилотажа (Ютуб лид-магнит) -->
+    <section id="video" class="section">
+      <div class="container">
+        <h2 class="h-display h2">ПОЧЕМУ ТЫ ТЕРЯЕШЬ ОТ 1 СЕКУНДЫ НА КАЖДОМ КРУГЕ</h2>
+        <p class="lead video-lead">
+          Бесплатный 20-минутный разбор LMGT3 с 3D-физикой и телеметрией. Посмотри перед стартом, чтобы оценить глубину программы на деле, а не на словах.
+        </p>
+
+        <div class="video-grid">
+          <div class="video-frame">
+            <iframe
+              src="https://www.youtube.com/embed/Tk69_QCs2pw?rel=0"
+              title="20-минутный технический разбор физики Le Mans Ultimate от STINT ACADEMY"
+              loading="lazy"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen>
+            </iframe>
+          </div>
+
+          <div class="video-capture">
+            <p class="video-capture-text">
+              <strong>Хочешь проверить свои круги по этой методике?</strong> Пришли реплей или телеметрию в Telegram: разберем главные ошибки и скинем 1 Pro-сетап на твою машину и трассу.
+            </p>
+            <a href="https://t.me/stintacademybot?start=razbor" target="_blank" rel="noopener noreferrer" class="btn btn-primary video-capture-btn">
+              <span>Прислать круг в Telegram</span>
+              <span class="btn-circle">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <path d="M7 17L17 7M17 7H8M17 7V16"/>
+                </svg>
+              </span>
+            </a>
+          </div>
+
+          <ul class="video-points">
+            <li>
+              <strong>1. Геометрия и зоны срезок:</strong>
+              Как радиус траектории влияет на скорость выхода и как работают скрытые зоны Cut Detection на трассах LMU.
+            </li>
+            <li>
+              <strong>2. Trail Braking и физика ABS:</strong>
+              Контроль переднего сплиттера, трехслойный нагрев шин и защита тормозов от перегрева.
+            </li>
+            <li>
+              <strong>3. Газ в одно движение:</strong>
+              Почему качание педали ломает баланс, душит мотор через TC и стоит до 0.5 секунды на прямой.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- HIDDEN FOR TEST: #system (Наш подход) -->
+    <!--
     <section id="system" class="section">
       <div class="container">
         <h2 class="h-display h2">НАШ ПОДХОД</h2>
@@ -271,44 +324,8 @@
         </div>
       </div>
     </section>
-
-    <!-- База пилотажа (Ютуб лид-магнит) -->
-    <section id="video" class="section">
-      <div class="container">
-        <h2 class="h-display h2">БАЗА ПИЛОТАЖА GT3 В LMU</h2>
-        <p class="lead video-lead">
-          Посмотри 20-минутный технический разбор Le Mans Ultimate перед стартом. Три ошибки, на которых пилоты теряют от секунды с круга.
-        </p>
-
-        <div class="video-grid">
-          <div class="video-frame">
-            <iframe
-              src="https://www.youtube.com/embed/Tk69_QCs2pw?rel=0"
-              title="20-минутный технический разбор физики Le Mans Ultimate от STINT ACADEMY"
-              loading="lazy"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              referrerpolicy="strict-origin-when-cross-origin"
-              allowfullscreen>
-            </iframe>
-          </div>
-
-          <ul class="video-points">
-            <li>
-              <strong>1. Геометрия и зоны срезок:</strong>
-              Как радиус траектории влияет на скорость выхода и как работают скрытые зоны Cut Detection на трассах LMU.
-            </li>
-            <li>
-              <strong>2. Trail Braking и физика ABS:</strong>
-              Контроль переднего сплиттера, трехслойный нагрев шин и защита тормозов от перегрева.
-            </li>
-            <li>
-              <strong>3. Газ в одно движение:</strong>
-              Почему качание педали ломает баланс, душит мотор через TC и стоит до 0.5 секунды на прямой.
-            </li>
-          </ul>
-        </div>
-      </div>
-    </section>
+    -->
+    <!-- /HIDDEN FOR TEST: #system -->
 
     <!-- Общий раздел: Что входит в программу -->
     <section id="included" class="section">
@@ -344,6 +361,29 @@
               Зачетная гонка на выделенном сервере с обязательным пит-стопом. Оцениваем стабильность темпа в коридоре 0.3-0.5 секунды, сохранность резины и чистоту борьбы в трафике.
             </p>
           </article>
+        </div>
+
+        <!-- 3D-фрагмент физики LMGT3 -->
+        <div class="physics-card">
+          <div class="physics-head">
+            <span class="inc-tag">3D-ФИЗИКА LMGT3</span>
+            <p class="physics-caption">
+              Разбираем физику автомобиля на наглядных 3D-моделях.
+            </p>
+          </div>
+
+          <div class="physics-media">
+            <video
+              class="physics-video"
+              src="assets/video/physics-loop.mp4"
+              autoplay
+              loop
+              muted
+              playsinline
+              preload="metadata"
+              aria-label="3D-разбор физики автомобиля в LMGT3">
+            </video>
+          </div>
         </div>
 
         <!-- Отдельная карточка про практические заезды и форматы проверки -->
@@ -507,12 +547,12 @@
       </div>
     </section>
 
-    <!-- Эксперт -->
+    <!-- Тренер -->
     <section id="mentor" class="section">
       <div class="container">
         <div class="mentor-grid">
           <div>
-            <span class="kicker">Эксперт</span>
+            <span class="kicker">Тренер</span>
             <h2 class="h-display h2">Артем Маниша</h2>
             <div class="mentor-role">Ведущий наставник STINT ACADEMY</div>
             <p class="lead" style="margin-bottom: 14px;">
@@ -524,7 +564,6 @@
 
             <ul class="mentor-achievements">
               <li class="is-highlight">Топ-1 мирового рейтинга LMU</li>
-              <li>Чемпион ВМС Про осень 2026</li>
               <li>Чемпион зарубежного чемпионата VMS Contender Series</li>
               <li>Победитель этапов LFM PRO SERIES</li>
               <li>Чемпион SMP Esports Трофей РАФ на выносливость GT3 2024</li>
@@ -882,11 +921,11 @@
 
       <div class="footer-links">
         <strong style="color: var(--text-main);">Навигация</strong>
-        <a href="#system">Подход</a>
+        <a href="#video">Разбор</a>
         <a href="#included">Состав</a>
         <a href="#program">Программа</a>
         <a href="#leaderboard">Лидерборд</a>
-        <a href="#mentor">Эксперт</a>
+        <a href="#mentor">Тренер</a>
         <a href="#faq">Вопросы</a>
         <a href="#apply">Тарифы</a>
         <a href="partners.html">Партнерам</a>
