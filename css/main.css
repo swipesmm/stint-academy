@@ -64,7 +64,8 @@ button, input { font-family: inherit; }
 
 .h1 { font-size: clamp(16px, 2.8vw, 28px); line-height: 1.78; }
 .h1.hero-title { font-size: clamp(16px, 2.1vw, 22px); line-height: 1.72; letter-spacing: 0.02em; word-spacing: 0.16em; }
-.h1.hero-title > span { display: block; }
+.br-desktop { display: inline; }
+.br-mobile { display: none; }
 .h2 { font-size: clamp(14px, 2.4vw, 22px); line-height: 1.8; }
 .h3 { font-size: clamp(12px, 1.6vw, 14px); line-height: 1.8; }
 
@@ -1662,6 +1663,17 @@ section.hero p.lead.hero-lead {
 }
 
 @media (max-width: 768px) {
+  .br-desktop { display: none; }
+  .br-mobile { display: inline; }
+
+  .h1.hero-title {
+    font-size: clamp(13px, 4.1vw, 24px);
+    line-height: 1.72;
+    letter-spacing: 0.01em;
+    word-spacing: 0.14em;
+    text-wrap: normal;
+  }
+
   section.hero p.lead.hero-lead {
     line-height: 1.2 !important;
     margin-bottom: 28px !important;
