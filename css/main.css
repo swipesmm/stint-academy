@@ -2040,10 +2040,9 @@ section.hero p.lead.hero-lead {
 }
 
 .partners-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 220px));
   justify-content: center;
-  align-items: stretch;
   gap: 18px;
 }
 
@@ -2051,7 +2050,7 @@ section.hero p.lead.hero-lead {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 1 220px;
+  width: 100%;
   height: 108px;
   padding: 8px;
   border-radius: var(--radius-md);
@@ -2158,12 +2157,11 @@ section.hero p.lead.hero-lead {
   }
 
   .partners-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
 
   .partner-card {
-    flex: 0 1 calc(50% - 6px);
-    min-width: 140px;
     height: 88px;
     padding: 6px;
     border-radius: 14px;

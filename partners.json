@@ -32,5 +32,12 @@
     "url": "https://www.twitch.tv/evgenykornev",
     "backdrop": "dark",
     "round": true
+  },
+  {
+    "name": "DEMCHENKO RACING",
+    "logo": "assets/partners/demchenkoracing.webp",
+    "url": "https://www.twitch.tv/demchenkoracing",
+    "backdrop": "dark",
+    "round": true
   }
 ]
