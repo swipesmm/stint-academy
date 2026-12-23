@@ -499,6 +499,49 @@
   display: none;
 }
 
+/* Блок квалификации из квиза (Тренировки 1-на-1) */
+.admin-coaching-qual {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 190px;
+  max-width: 280px;
+}
+
+.admin-qual-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-main);
+}
+
+.admin-qual-tag--class {
+  background: var(--accent-soft);
+  border-color: rgba(29, 148, 238, 0.24);
+  color: var(--accent);
+}
+
+.admin-qual-key {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.admin-qual-tag--class .admin-qual-key {
+  color: var(--accent);
+  opacity: 0.82;
+}
+
+.admin-qual-val {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Статус-селект с индикатором */
 .admin-status-control {
   display: inline-flex;
@@ -1188,6 +1231,11 @@
 
   .admin-utm-box {
     max-width: none;
+  }
+
+  .admin-coaching-qual {
+    max-width: none;
+    min-width: 0;
   }
 
   .admin-status-control {

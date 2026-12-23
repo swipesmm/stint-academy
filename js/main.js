@@ -664,6 +664,84 @@
     }
   }
 
+  // 11.5 Карусель результатов пилотов на coaching.html (стрелки, точки, свайп, цикл)
+  const resultsCarousel = document.getElementById('resultsCarousel');
+  if (resultsCarousel) {
+    const track = resultsCarousel.querySelector('.results-carousel-track');
+    const slides = Array.from(resultsCarousel.querySelectorAll('.result-slide'));
+    const dotsWrap = resultsCarousel.querySelector('.results-dots');
+    const prevBtns = resultsCarousel.querySelectorAll('.results-nav-btn.is-prev');
+    const nextBtns = resultsCarousel.querySelectorAll('.results-nav-btn.is-next');
+    const viewport = resultsCarousel.querySelector('.results-carousel-viewport');
+
+    let currentSlide = 0;
+    const totalSlides = slides.length;
+    const dots = [];
+
+    if (dotsWrap && totalSlides > 0) {
+      dotsWrap.innerHTML = '';
+      slides.forEach((_, idx) => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'results-dot' + (idx === 0 ? ' is-active' : '');
+        dot.setAttribute('role', 'tab');
+        dot.setAttribute('aria-selected', String(idx === 0));
+        dot.setAttribute('aria-label', `Результат ${idx + 1}`);
+        dot.addEventListener('click', () => goToResultSlide(idx));
+        dotsWrap.appendChild(dot);
+        dots.push(dot);
+      });
+    }
+
+    function goToResultSlide(index) {
+      if (!track || totalSlides === 0) return;
+      currentSlide = ((index % totalSlides) + totalSlides) % totalSlides;
+      track.style.transform = `translate3d(-${currentSlide * 100}%, 0, 0)`;
+
+      slides.forEach((slide, idx) => {
+        slide.setAttribute('aria-hidden', String(idx !== currentSlide));
+      });
+
+      dots.forEach((dot, idx) => {
+        const active = idx === currentSlide;
+        dot.classList.toggle('is-active', active);
+        dot.setAttribute('aria-selected', String(active));
+      });
+    }
+
+    goToResultSlide(0);
+
+    prevBtns.forEach((btn) => {
+      btn.addEventListener('click', () => goToResultSlide(currentSlide - 1));
+    });
+    nextBtns.forEach((btn) => {
+      btn.addEventListener('click', () => goToResultSlide(currentSlide + 1));
+    });
+
+    if (viewport) {
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchActive = false;
+
+      viewport.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchActive = true;
+      }, { passive: true });
+
+      viewport.addEventListener('touchend', (e) => {
+        if (!touchActive || e.changedTouches.length === 0) return;
+        touchActive = false;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+          goToResultSlide(dx < 0 ? currentSlide + 1 : currentSlide - 1);
+        }
+      }, { passive: true });
+    }
+  }
+
   // 12. Динамическая подгрузка партнеров из partners.json
   const partnersGrid = document.getElementById('partnersGrid');
   if (partnersGrid) {
@@ -730,5 +808,423 @@
       .catch(() => {
         partnersGrid.style.display = 'none';
       });
+  }
+
+  // 13. Квиз записи на индивидуальные тренировки (#booking на coaching.html)
+  const coachingQuiz = document.getElementById('coachingQuiz');
+  if (coachingQuiz) {
+    const quizForm = document.getElementById('coachingQuizForm');
+    const quizSuccess = document.getElementById('quizSuccess');
+    const quizResetBtn = document.getElementById('quizResetBtn');
+    const stepNodes = Array.from(coachingQuiz.querySelectorAll('[data-quiz-step]'));
+    const stepLabel = document.getElementById('quizStepLabel');
+    const progressFill = document.getElementById('quizProgressFill');
+    const pkgPill = document.getElementById('quizPkgPill');
+    const prevBtn = document.getElementById('quizPrevBtn');
+    const nextBtn = document.getElementById('quizNextBtn');
+    const submitBtn = document.getElementById('quizSubmitBtn');
+    const submitText = document.getElementById('quizSubmitText');
+    const errorBox = document.getElementById('quizError');
+
+    const sumClassEl = document.getElementById('quizSumClass');
+    const sumExpEl = document.getElementById('quizSumExp');
+    const sumMonzaEl = document.getElementById('quizSumMonza');
+    const sumSpaEl = document.getElementById('quizSumSpa');
+    const monzaQuestionEl = document.getElementById('quizMonzaQuestion');
+    const spaQuestionEl = document.getElementById('quizSpaQuestion');
+    const nameInput = document.getElementById('quizName');
+    const contactInput = document.getElementById('quizContact');
+
+    const expBtns = Array.from(coachingQuiz.querySelectorAll('[data-quiz-exp]'));
+    const classBtns = Array.from(coachingQuiz.querySelectorAll('[data-quiz-class]'));
+    const pkgBtns = Array.from(coachingQuiz.querySelectorAll('[data-quiz-pkg]'));
+    const skipBtns = Array.from(coachingQuiz.querySelectorAll('[data-quiz-skip]'));
+    const timePickers = Array.from(coachingQuiz.querySelectorAll('[data-time-picker]'));
+
+    const CLASS_TIMES = {
+      'LMGT3': {
+        monza: ['1:48.0', '1:49.0', '1:50.0', '1:51.0', '1:52.0', '1:53.0', '1:54.0+'],
+        spa: ['2:17.0', '2:18.0', '2:19.0', '2:20.0', '2:21.0', '2:22.0', '2:23.0', '2:24.0', '2:25.0+']
+      },
+      'LMP2 (ELMS)': {
+        monza: ['1:36.0', '1:37.0', '1:38.0', '1:39.0', '1:40.0', '1:41.0', '1:42.0+'],
+        spa: ['2:02.0', '2:03.0', '2:04.0', '2:05.0', '2:06.0', '2:07.0', '2:08.0', '2:09.0+']
+      },
+      'Hypercar': {
+        monza: ['1:34.0', '1:35.0', '1:36.0', '1:37.0', '1:38.0', '1:39.0', '1:40.0+'],
+        spa: ['1:59.0', '2:00.0', '2:01.0', '2:02.0', '2:03.0', '2:04.0', '2:05.0+']
+      }
+    };
+
+    const TOTAL_STEPS = 5;
+    const quizState = {
+      step: 1,
+      carClass: 'LMGT3',
+      experience: '',
+      monzaTime: '',
+      spaTime: '',
+      packageName: '3 тренировки 6 300 ₽'
+    };
+
+    function setQuizError(msg) {
+      if (errorBox) errorBox.textContent = msg || '';
+    }
+
+    function centerItemInTrack(track, item, smooth) {
+      if (!track || !item) return;
+      const targetLeft = item.offsetLeft - (track.clientWidth / 2) + (item.offsetWidth / 2);
+      track.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: smooth ? 'smooth' : 'auto'
+      });
+    }
+
+    function setSelectedPackage(pkgName) {
+      if (!pkgName) return;
+      quizState.packageName = pkgName;
+      if (pkgPill) pkgPill.textContent = pkgName;
+      pkgBtns.forEach(btn => {
+        const active = btn.dataset.quizPkg === pkgName;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    function selectTimeIndexInPicker(picker, index, smooth) {
+      const key = picker.dataset.timePicker;
+      const track = picker.querySelector('.time-picker-track');
+      const items = Array.from(picker.querySelectorAll('.time-picker-item'));
+      const skipBtn = coachingQuiz.querySelector(`[data-quiz-skip="${key}"]`);
+      if (!items.length) return;
+
+      const clamped = Math.max(0, Math.min(items.length - 1, index));
+      items.forEach((item, idx) => {
+        const active = idx === clamped;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-selected', String(active));
+      });
+      const chosen = items[clamped];
+      const value = chosen.dataset.timeValue || '';
+      if (key === 'monza') quizState.monzaTime = value;
+      if (key === 'spa') quizState.spaTime = value;
+
+      if (skipBtn) {
+        skipBtn.classList.remove('is-active');
+        skipBtn.setAttribute('aria-pressed', 'false');
+      }
+      centerItemInTrack(track, chosen, smooth);
+      setQuizError('');
+    }
+
+    function renderTimePickersForClass(carClass) {
+      const config = CLASS_TIMES[carClass] || CLASS_TIMES['LMGT3'];
+
+      if (monzaQuestionEl) {
+        monzaQuestionEl.textContent = `Твое актуальное время на Monza (${carClass})?`;
+      }
+      if (spaQuestionEl) {
+        spaQuestionEl.textContent = `Твое актуальное время на Spa-Francorchamps (${carClass})?`;
+      }
+
+      // Сбрасываем ранее выбранные времена при смене класса
+      quizState.monzaTime = '';
+      quizState.spaTime = '';
+
+      timePickers.forEach(picker => {
+        const key = picker.dataset.timePicker;
+        const track = picker.querySelector('.time-picker-track');
+        const values = config[key] || [];
+        if (!track) return;
+
+        track.innerHTML = '';
+        const defaultIdx = Math.floor((values.length - 1) / 2);
+
+        values.forEach((val, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'time-picker-item' + (idx === defaultIdx ? ' is-active' : '');
+          btn.dataset.timeValue = val;
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('aria-selected', String(idx === defaultIdx));
+          btn.textContent = val;
+          btn.addEventListener('click', () => selectTimeIndexInPicker(picker, idx, true));
+          track.appendChild(btn);
+        });
+
+        const skipBtn = coachingQuiz.querySelector(`[data-quiz-skip="${key}"]`);
+        if (skipBtn) {
+          skipBtn.classList.remove('is-active');
+          skipBtn.setAttribute('aria-pressed', 'false');
+        }
+
+        const defaultVal = values[defaultIdx] || '';
+        if (key === 'monza') quizState.monzaTime = defaultVal;
+        if (key === 'spa') quizState.spaTime = defaultVal;
+      });
+    }
+
+    function updateSummary() {
+      if (sumClassEl) sumClassEl.textContent = quizState.carClass || 'LMGT3';
+      if (sumExpEl) sumExpEl.textContent = quizState.experience || 'Не указан';
+      if (sumMonzaEl) sumMonzaEl.textContent = quizState.monzaTime || 'Не указано';
+      if (sumSpaEl) sumSpaEl.textContent = quizState.spaTime || 'Не указано';
+    }
+
+    function renderStep(stepNum) {
+      quizState.step = Math.max(1, Math.min(TOTAL_STEPS, stepNum));
+      setQuizError('');
+
+      stepNodes.forEach(node => {
+        const isCurrent = Number(node.dataset.quizStep) === quizState.step;
+        node.hidden = !isCurrent;
+        node.classList.toggle('is-active', isCurrent);
+      });
+
+      if (stepLabel) {
+        stepLabel.textContent = `Шаг ${quizState.step} из ${TOTAL_STEPS}`;
+      }
+      if (progressFill) {
+        progressFill.style.width = `${(quizState.step / TOTAL_STEPS) * 100}%`;
+      }
+
+      if (prevBtn) prevBtn.hidden = quizState.step === 1;
+      if (nextBtn) nextBtn.hidden = quizState.step === TOTAL_STEPS;
+      if (submitBtn) submitBtn.hidden = quizState.step !== TOTAL_STEPS;
+
+      if (quizState.step === 3 || quizState.step === 4) {
+        const pickerKey = quizState.step === 3 ? 'monza' : 'spa';
+        const picker = coachingQuiz.querySelector(`[data-time-picker="${pickerKey}"]`);
+        if (picker) {
+          const track = picker.querySelector('.time-picker-track');
+          const activeItem = picker.querySelector('.time-picker-item.is-active');
+          if (track && activeItem) {
+            requestAnimationFrame(() => centerItemInTrack(track, activeItem, false));
+          }
+        }
+      }
+
+      if (quizState.step === 5) {
+        updateSummary();
+      }
+    }
+
+    // Шаг 1: выбор класса машины (с перерисовкой каруселей и сбросом времен при смене)
+    classBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextClass = btn.dataset.quizClass || 'LMGT3';
+        const changed = nextClass !== quizState.carClass;
+        quizState.carClass = nextClass;
+        classBtns.forEach(item => {
+          const active = item === btn;
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', String(active));
+        });
+        if (changed) {
+          renderTimePickersForClass(nextClass);
+        }
+        setQuizError('');
+      });
+    });
+
+    // Шаг 2: выбор опыта
+    expBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        quizState.experience = btn.dataset.quizExp || '';
+        expBtns.forEach(item => {
+          const active = item === btn;
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', String(active));
+        });
+        setQuizError('');
+      });
+    });
+
+    // Шаги 3 и 4: стрелки навигации каруселей Monza и Spa
+    timePickers.forEach(picker => {
+      const prevArrow = picker.querySelector('.time-picker-arrow.is-prev');
+      const nextArrow = picker.querySelector('.time-picker-arrow.is-next');
+
+      if (prevArrow) {
+        prevArrow.addEventListener('click', () => {
+          const items = Array.from(picker.querySelectorAll('.time-picker-item'));
+          const currentIdx = items.findIndex(el => el.classList.contains('is-active'));
+          selectTimeIndexInPicker(picker, currentIdx === -1 ? 0 : currentIdx - 1, true);
+        });
+      }
+
+      if (nextArrow) {
+        nextArrow.addEventListener('click', () => {
+          const items = Array.from(picker.querySelectorAll('.time-picker-item'));
+          const currentIdx = items.findIndex(el => el.classList.contains('is-active'));
+          selectTimeIndexInPicker(picker, currentIdx === -1 ? 0 : currentIdx + 1, true);
+        });
+      }
+    });
+
+    skipBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.quizSkip;
+        const skipVal = btn.dataset.skipValue || 'Не помню';
+        const picker = coachingQuiz.querySelector(`[data-time-picker="${key}"]`);
+        if (picker) {
+          picker.querySelectorAll('.time-picker-item').forEach(item => {
+            item.classList.remove('is-active');
+            item.setAttribute('aria-selected', 'false');
+          });
+        }
+        btn.classList.add('is-active');
+        btn.setAttribute('aria-pressed', 'true');
+        if (key === 'monza') quizState.monzaTime = skipVal;
+        if (key === 'spa') quizState.spaTime = skipVal;
+        setQuizError('');
+      });
+    });
+
+    // Шаг 5: выбор пакета
+    pkgBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        setSelectedPackage(btn.dataset.quizPkg || '');
+      });
+    });
+
+    // Кнопки выбора пакета из секции #packages
+    document.querySelectorAll('[data-select-coaching-pkg]').forEach(link => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const chosenPkg = link.dataset.selectCoachingPkg;
+        if (chosenPkg) setSelectedPackage(chosenPkg);
+        const bookingSection = document.getElementById('booking');
+        if (bookingSection) {
+          bookingSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+
+    // Навигация квиза
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (quizState.step > 1) renderStep(quizState.step - 1);
+      });
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (quizState.step === 1 && !quizState.carClass) {
+          setQuizError('Выбери класс автомобиля, чтобы продолжить.');
+          return;
+        }
+        if (quizState.step === 2 && !quizState.experience) {
+          setQuizError('Выбери опыт в автосимуляторах, чтобы продолжить.');
+          return;
+        }
+        if (quizState.step < TOTAL_STEPS) renderStep(quizState.step + 1);
+      });
+    }
+
+    // Отправка заявки
+    if (quizForm) {
+      quizForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setQuizError('');
+
+        // Ловушка для спам-ботов
+        const hpVal = quizForm.elements.website ? quizForm.elements.website.value.trim() : '';
+        if (hpVal !== '') {
+          return;
+        }
+
+        const name = nameInput ? nameInput.value.trim() : '';
+        const contact = contactInput ? contactInput.value.trim() : '';
+
+        if (!name) {
+          setQuizError('Укажи имя.');
+          if (nameInput) nameInput.focus();
+          return;
+        }
+
+        if (!contact) {
+          setQuizError('Укажи Telegram (@username) или номер телефона.');
+          if (contactInput) contactInput.focus();
+          return;
+        }
+
+        const payload = {
+          type: 'coaching_lead',
+          name,
+          contact,
+          carClass: quizState.carClass,
+          experience: quizState.experience,
+          monzaTime: quizState.monzaTime,
+          spaTime: quizState.spaTime,
+          packageName: quizState.packageName,
+          website: hpVal,
+          utm: savedMeta,
+          created_at: new Date().toISOString()
+        };
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitText) submitText.textContent = 'Отправляем...';
+
+        const showSuccess = () => {
+          quizForm.hidden = true;
+          if (quizSuccess) quizSuccess.hidden = false;
+          if (typeof ym === 'function' && METRIKA_ID) {
+            ym(METRIKA_ID, 'reachGoal', 'coaching_quiz_sent');
+          }
+        };
+
+        if (!FORM_ENDPOINT) {
+          console.log('Coaching quiz payload (local test):', payload);
+          setTimeout(() => {
+            if (submitBtn) submitBtn.disabled = false;
+            if (submitText) submitText.textContent = 'Отправить заявку';
+            showSuccess();
+          }, 220);
+          return;
+        }
+
+        try {
+          const resp = await fetch(FORM_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || data.error) {
+            throw new Error(data.error || ('HTTP ' + resp.status));
+          }
+          showSuccess();
+        } catch (err) {
+          setQuizError('Не удалось отправить заявку. Проверь соединение и попробуй еще раз.');
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitText) submitText.textContent = 'Отправить заявку';
+        }
+      });
+    }
+
+    if (quizResetBtn && quizForm && quizSuccess) {
+      quizResetBtn.addEventListener('click', () => {
+        quizForm.reset();
+        quizState.carClass = 'LMGT3';
+        quizState.experience = '';
+        expBtns.forEach(item => {
+          item.classList.remove('is-active');
+          item.setAttribute('aria-pressed', 'false');
+        });
+        classBtns.forEach(item => {
+          const active = item.dataset.quizClass === 'LMGT3';
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', String(active));
+        });
+        renderTimePickersForClass('LMGT3');
+        quizSuccess.hidden = true;
+        quizForm.hidden = false;
+        renderStep(1);
+      });
+    }
+
+    renderTimePickersForClass(quizState.carClass);
+    renderStep(1);
   }
 })();

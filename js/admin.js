@@ -54,6 +54,7 @@
   const kpiPartnerRequests = document.getElementById('kpiPartnerRequests');
 
   const tabCountLeads = document.getElementById('tabCountLeads');
+  const tabCountCoaching = document.getElementById('tabCountCoaching');
   const tabCountPromos = document.getElementById('tabCountPromos');
   const tabCountPartners = document.getElementById('tabCountPartners');
   const tabCountParticipants = document.getElementById('tabCountParticipants');
@@ -62,6 +63,7 @@
   const tabButtons = Array.from(document.querySelectorAll('.admin-tab-pill'));
   const tabPanels = {
     leads: document.getElementById('tabPanelLeads'),
+    coaching: document.getElementById('tabPanelCoaching'),
     promos: document.getElementById('tabPanelPromos'),
     partners: document.getElementById('tabPanelPartners'),
     participants: document.getElementById('tabPanelParticipants'),
@@ -76,6 +78,12 @@
   const leadsTableWrap = document.getElementById('leadsTableWrap');
   const leadsTableBody = document.getElementById('leadsTableBody');
   const leadsEmpty = document.getElementById('leadsEmpty');
+
+  const coachingSearchInput = document.getElementById('coachingSearchInput');
+  const coachingStatusPills = document.getElementById('coachingStatusPills');
+  const coachingTableWrap = document.getElementById('coachingTableWrap');
+  const coachingTableBody = document.getElementById('coachingTableBody');
+  const coachingEmpty = document.getElementById('coachingEmpty');
 
   const createPromoForm = document.getElementById('createPromoForm');
   const promoCodeInput = document.getElementById('promoCodeInput');
@@ -139,7 +147,10 @@
     statusFilter: 'all',
     promoFilter: 'all',
     searchQuery: '',
+    coachingStatusFilter: 'all',
+    coachingSearchQuery: '',
     leads: [],
+    coachingLeads: [],
     promos: [],
     partnerRequests: [],
     participants: [],
@@ -499,6 +510,7 @@
     kpiPartnerRequests.textContent = String(partnerRequests.length);
 
     tabCountLeads.textContent = String(leads.length);
+    if (tabCountCoaching) tabCountCoaching.textContent = String(state.coachingLeads.length);
     tabCountPromos.textContent = String(promos.length);
     tabCountPartners.textContent = String(partnerRequests.length);
     if (tabCountParticipants) tabCountParticipants.textContent = String(state.participants.length);
@@ -1056,6 +1068,401 @@
       tr.appendChild(tdReceipt);
       tr.appendChild(tdActions);
       leadsTableBody.appendChild(tr);
+    });
+  }
+
+  // Тренировки 1-на-1 (coaching_leads)
+  function getCoachingLeadField(lead, snakeKey, camelKey) {
+    if (!lead) return '';
+    if (lead[snakeKey] !== undefined && lead[snakeKey] !== null && String(lead[snakeKey]).trim() !== '') {
+      return String(lead[snakeKey]).trim();
+    }
+    if (camelKey && lead[camelKey] !== undefined && lead[camelKey] !== null && String(lead[camelKey]).trim() !== '') {
+      return String(lead[camelKey]).trim();
+    }
+    return '';
+  }
+
+  function parseCoachingPackage(lead) {
+    const rawPkg = getCoachingLeadField(lead, 'package_name', 'packageName') || getCoachingLeadField(lead, 'package');
+    const rawPrice = lead && lead.price !== undefined && lead.price !== null && lead.price !== '' ? Number(lead.price) : NaN;
+
+    let title = rawPkg;
+    let priceLabel = Number.isFinite(rawPrice) && rawPrice > 0 ? formatMoney(rawPrice) : '';
+
+    const trailingPriceMatch = rawPkg.match(/\s*(\d[\d\s\u00A0]*\s*₽)\s*$/);
+    if (trailingPriceMatch) {
+      title = rawPkg.slice(0, trailingPriceMatch.index).trim();
+      if (!priceLabel) {
+        priceLabel = trailingPriceMatch[1].replace(/\s+/g, ' ').trim();
+      }
+    }
+
+    if (!priceLabel && rawPkg) {
+      const lower = rawPkg.toLowerCase();
+      if (lower.includes('разов') || lower.startsWith('1 ')) {
+        priceLabel = '2 300 ₽';
+      } else if (lower.includes('3 ')) {
+        priceLabel = '6 300 ₽';
+      } else if (lower.includes('5 ')) {
+        priceLabel = '9 500 ₽';
+      }
+    }
+
+    return {
+      title: title || '-',
+      priceLabel: priceLabel || '-'
+    };
+  }
+
+  function createCoachingContactNode(rawContact) {
+    const str = String(rawContact || '').trim();
+    if (!str) return null;
+
+    if (str.startsWith('@') || /^(https?:\/\/)?(t\.me|telegram\.me)\//i.test(str)) {
+      const handle = cleanTelegramHandle(str);
+      if (handle) {
+        const tgLink = document.createElement('a');
+        tgLink.className = 'admin-tg-link';
+        tgLink.href = 'https://t.me/' + encodeURIComponent(handle);
+        tgLink.target = '_blank';
+        tgLink.rel = 'noopener noreferrer';
+        tgLink.textContent = '@' + handle;
+        return tgLink;
+      }
+    }
+
+    const digitsOnly = str.replace(/\D/g, '');
+    if (/^[+\d\s().-]+$/.test(str) && digitsOnly.length >= 7) {
+      const telHref = (str.startsWith('+') ? '+' : '') + digitsOnly;
+      const telLink = document.createElement('a');
+      telLink.className = 'admin-tg-link';
+      telLink.href = 'tel:' + telHref;
+      telLink.textContent = str;
+      return telLink;
+    }
+
+    if (/[A-Za-z]/.test(str)) {
+      const handle = cleanTelegramHandle(str);
+      if (handle) {
+        const tgLink = document.createElement('a');
+        tgLink.className = 'admin-tg-link';
+        tgLink.href = 'https://t.me/' + encodeURIComponent(handle);
+        tgLink.target = '_blank';
+        tgLink.rel = 'noopener noreferrer';
+        tgLink.textContent = '@' + handle;
+        return tgLink;
+      }
+    }
+
+    const plain = document.createElement('span');
+    plain.className = 'admin-lead-date';
+    plain.textContent = str;
+    return plain;
+  }
+
+  function getFilteredCoachingLeads() {
+    const query = state.coachingSearchQuery.trim().toLowerCase();
+
+    return state.coachingLeads.filter((lead) => {
+      if (state.coachingStatusFilter !== 'all') {
+        if (normalizeStatus(lead.status) !== state.coachingStatusFilter) return false;
+      }
+
+      if (query) {
+        const haystack = [
+          getLeadDisplayId(lead),
+          lead.id,
+          lead.name,
+          lead.contact,
+          getCoachingLeadField(lead, 'car_class', 'carClass'),
+          getCoachingLeadField(lead, 'experience'),
+          getCoachingLeadField(lead, 'monza_time', 'monzaTime'),
+          getCoachingLeadField(lead, 'spa_time', 'spaTime'),
+          getCoachingLeadField(lead, 'package_name', 'packageName'),
+          lead.admin_comment,
+          lead.comment
+        ]
+          .map((v) => String(v || '').toLowerCase())
+          .join(' ');
+        if (!haystack.includes(query)) return false;
+      }
+
+      return true;
+    });
+  }
+
+  function renderCoachingStatusPills() {
+    if (!coachingStatusPills) return;
+
+    const counts = {
+      all: state.coachingLeads.length,
+      'В работе': 0,
+      'Оплачено': 0,
+      'Подтверждено': 0,
+      'Не оплачено': 0,
+      'Возврат': 0
+    };
+
+    state.coachingLeads.forEach((lead) => {
+      const status = normalizeStatus(lead.status);
+      if (Object.prototype.hasOwnProperty.call(counts, status)) {
+        counts[status] += 1;
+      }
+    });
+
+    coachingStatusPills.textContent = '';
+
+    STATUS_ITEMS.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'admin-filter-pill' + (state.coachingStatusFilter === item.value ? ' is-active' : '');
+      btn.textContent = `${item.label} (${counts[item.value] || 0})`;
+      btn.addEventListener('click', () => {
+        state.coachingStatusFilter = item.value;
+        renderCoachingStatusPills();
+        renderCoachingTable();
+      });
+      coachingStatusPills.appendChild(btn);
+    });
+  }
+
+  function renderCoachingTable() {
+    if (!coachingTableBody || !coachingTableWrap || !coachingEmpty) return;
+
+    const filtered = getFilteredCoachingLeads();
+    coachingTableBody.textContent = '';
+
+    if (filtered.length === 0) {
+      coachingTableWrap.hidden = true;
+      coachingEmpty.hidden = false;
+      coachingEmpty.textContent = state.coachingLeads.length === 0
+        ? 'Заявок на индивидуальные тренировки пока нет.'
+        : 'Заявок по выбранным фильтрам не найдено.';
+      return;
+    }
+
+    coachingTableWrap.hidden = false;
+    coachingEmpty.hidden = true;
+
+    filtered.forEach((lead) => {
+      const leadId = getLeadId(lead);
+      const displayId = getLeadDisplayId(lead);
+      const tr = document.createElement('tr');
+
+      // 1. Заявка (ID + дата)
+      const tdMeta = createCell('Заявка');
+      const metaBox = document.createElement('div');
+      metaBox.className = 'admin-lead-meta';
+
+      const idSpan = document.createElement('span');
+      idSpan.className = 'admin-lead-id';
+      idSpan.textContent = '#' + displayId;
+
+      const dateSpan = document.createElement('span');
+      dateSpan.className = 'admin-lead-date';
+      dateSpan.textContent = formatDate(lead.created_at);
+
+      metaBox.appendChild(idSpan);
+      metaBox.appendChild(dateSpan);
+      tdMeta.appendChild(metaBox);
+
+      // 2. Клиент (имя + контакт)
+      const tdClient = createCell('Клиент');
+      const clientBox = document.createElement('div');
+      clientBox.className = 'admin-client-cell';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'admin-client-name';
+      nameSpan.textContent = lead.name ? String(lead.name) : '-';
+      clientBox.appendChild(nameSpan);
+
+      const contactNode = createCoachingContactNode(lead.contact || lead.telegram);
+      if (contactNode) {
+        clientBox.appendChild(contactNode);
+      }
+      tdClient.appendChild(clientBox);
+
+      // 3. Пакет и цена
+      const tdPkg = createCell('Пакет и цена');
+      const pkgBox = document.createElement('div');
+      pkgBox.className = 'admin-plan-cell';
+
+      const pkgInfo = parseCoachingPackage(lead);
+      const pkgTop = document.createElement('div');
+      pkgTop.className = 'admin-plan-top';
+
+      const pkgNameSpan = document.createElement('span');
+      pkgNameSpan.className = 'admin-plan-name';
+      pkgNameSpan.textContent = pkgInfo.title;
+      pkgTop.appendChild(pkgNameSpan);
+
+      const pkgPriceSpan = document.createElement('span');
+      pkgPriceSpan.className = 'admin-lead-price';
+      pkgPriceSpan.textContent = pkgInfo.priceLabel;
+      pkgTop.appendChild(pkgPriceSpan);
+
+      pkgBox.appendChild(pkgTop);
+      tdPkg.appendChild(pkgBox);
+
+      // 4. Квалификация из квиза
+      const tdQual = createCell('Квалификация');
+      const qualBox = document.createElement('div');
+      qualBox.className = 'admin-coaching-qual';
+
+      const qualItems = [
+        { label: 'Класс', value: getCoachingLeadField(lead, 'car_class', 'carClass') || '-', isClass: true },
+        { label: 'Опыт', value: getCoachingLeadField(lead, 'experience') || '-' },
+        { label: 'Monza', value: getCoachingLeadField(lead, 'monza_time', 'monzaTime') || '-' },
+        { label: 'Spa', value: getCoachingLeadField(lead, 'spa_time', 'spaTime') || '-' }
+      ];
+
+      qualItems.forEach((qi) => {
+        const tag = document.createElement('span');
+        tag.className = 'admin-qual-tag' + (qi.isClass ? ' admin-qual-tag--class' : '');
+
+        const k = document.createElement('span');
+        k.className = 'admin-qual-key';
+        k.textContent = qi.label + ':';
+
+        const v = document.createElement('span');
+        v.className = 'admin-qual-val';
+        v.textContent = qi.value;
+
+        tag.appendChild(k);
+        tag.appendChild(v);
+        qualBox.appendChild(tag);
+      });
+      tdQual.appendChild(qualBox);
+
+      // 5. Статус
+      const tdStatus = createCell('Статус');
+      const currentStatus = normalizeStatus(lead.status);
+      const statusControl = document.createElement('div');
+      statusControl.className = 'admin-status-control';
+
+      const dot = document.createElement('span');
+      dot.className = 'admin-status-dot admin-status-dot--' + (STATUS_DOT_MAP[currentStatus] || 'in_work');
+
+      const statusSelect = document.createElement('select');
+      statusSelect.className = 'admin-status-select';
+      statusSelect.setAttribute('aria-label', 'Статус заявки #' + displayId);
+
+      EDITABLE_STATUSES.forEach((item) => {
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.label;
+        statusSelect.appendChild(opt);
+      });
+      statusSelect.value = currentStatus;
+
+      statusSelect.addEventListener('change', () => {
+        dot.className = 'admin-status-dot admin-status-dot--' + (STATUS_DOT_MAP[statusSelect.value] || 'in_work');
+      });
+
+      statusControl.appendChild(dot);
+      statusControl.appendChild(statusSelect);
+      tdStatus.appendChild(statusControl);
+
+      // 6. Комментарий (admin_comment)
+      const tdComment = createCell('Комментарий');
+      const commentInput = document.createElement('input');
+      commentInput.type = 'text';
+      commentInput.className = 'admin-comment-input';
+      commentInput.placeholder = 'Комментарий...';
+      const existingComment = lead.admin_comment !== undefined && lead.admin_comment !== null
+        ? String(lead.admin_comment)
+        : (lead.comment ? String(lead.comment) : '');
+      commentInput.value = existingComment;
+      commentInput.setAttribute('aria-label', 'Комментарий к заявке #' + displayId);
+      tdComment.appendChild(commentInput);
+
+      // 7. Действия (Сохранить + Удалить)
+      const tdActions = createCell('Действия');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-row-actions';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn admin-save-btn';
+      saveBtn.textContent = 'Сохранить';
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'admin-icon-delete';
+      deleteBtn.setAttribute('aria-label', 'Удалить заявку #' + displayId);
+      deleteBtn.title = 'Удалить заявку';
+      deleteBtn.appendChild(createTrashIcon());
+
+      saveBtn.addEventListener('click', async () => {
+        if (!leadId) return;
+        const newStatus = normalizeStatus(statusSelect.value);
+        const newComment = commentInput.value.trim();
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Сохранение...';
+
+        try {
+          await apiPost('admin_update_coaching_lead', {
+            id: leadId,
+            lead_id: leadId,
+            status: newStatus,
+            admin_comment: newComment
+          });
+
+          lead.status = newStatus;
+          lead.admin_comment = newComment;
+
+          renderKpisAndCounts();
+          renderCoachingStatusPills();
+          renderCoachingTable();
+          showToast('Заявка сохранена', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось сохранить заявку', 'error');
+          }
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Сохранить';
+        }
+      });
+
+      deleteBtn.addEventListener('click', async () => {
+        if (!leadId) return;
+        if (!window.confirm('Удалить заявку #' + displayId + '?')) return;
+
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_coaching_lead', {
+            id: leadId,
+            lead_id: leadId
+          });
+          state.coachingLeads = state.coachingLeads.filter((item) => getLeadId(item) !== leadId);
+          renderKpisAndCounts();
+          renderCoachingStatusPills();
+          renderCoachingTable();
+          showToast('Заявка удалена', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить заявку', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(saveBtn);
+      actionsBox.appendChild(deleteBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdMeta);
+      tr.appendChild(tdClient);
+      tr.appendChild(tdPkg);
+      tr.appendChild(tdQual);
+      tr.appendChild(tdStatus);
+      tr.appendChild(tdComment);
+      tr.appendChild(tdActions);
+      coachingTableBody.appendChild(tr);
     });
   }
 
@@ -1815,6 +2222,8 @@
     renderLeadPromoDropdown();
     renderLeadStatusPills();
     renderLeadsTable();
+    renderCoachingStatusPills();
+    renderCoachingTable();
     renderPromosTable();
     renderPartnersTable();
     renderParticipantsTable();
@@ -1842,6 +2251,7 @@
       sessionStorage.setItem(STORAGE_KEY, key);
 
       state.leads = Array.isArray(data.leads) ? data.leads : [];
+      state.coachingLeads = Array.isArray(data.coaching_leads) ? data.coaching_leads : [];
       state.promos = Array.isArray(data.promos) ? data.promos : [];
       state.partnerRequests = Array.isArray(data.partner_requests)
         ? data.partner_requests
@@ -1891,6 +2301,10 @@
     sessionStorage.removeItem(STORAGE_KEY);
     state.adminKey = '';
     state.leads = [];
+    state.coachingLeads = [];
+    state.coachingStatusFilter = 'all';
+    state.coachingSearchQuery = '';
+    if (coachingSearchInput) coachingSearchInput.value = '';
     state.promos = [];
     state.partnerRequests = [];
     state.participants = [];
@@ -1958,6 +2372,13 @@
     state.searchQuery = leadSearchInput.value;
     renderLeadsTable();
   });
+
+  if (coachingSearchInput) {
+    coachingSearchInput.addEventListener('input', () => {
+      state.coachingSearchQuery = coachingSearchInput.value;
+      renderCoachingTable();
+    });
+  }
 
   leadPromoFilter.addEventListener('change', () => {
     state.promoFilter = leadPromoFilter.value;

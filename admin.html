@@ -128,6 +128,16 @@
           <button
             type="button"
             class="admin-tab-pill"
+            data-tab="coaching"
+            role="tab"
+            aria-selected="false"
+            id="tabBtnCoaching"
+          >
+            Тренировки 1-на-1 <span id="tabCountCoaching" class="admin-tab-count">0</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab-pill"
             data-tab="promos"
             role="tab"
             aria-selected="false"
@@ -228,6 +238,49 @@
 
             <div id="leadsEmpty" class="admin-empty" hidden>
               Заявок по выбранным фильтрам не найдено.
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка: Тренировки 1-на-1 -->
+        <div id="tabPanelCoaching" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnCoaching" hidden>
+          <div class="admin-card admin-panel-card">
+            <div class="admin-filters-toolbar">
+              <div class="admin-search-row">
+                <div class="admin-search-wrap">
+                  <label for="coachingSearchInput" class="sr-only">Поиск по заявкам на тренировки</label>
+                  <input
+                    type="search"
+                    id="coachingSearchInput"
+                    class="input admin-input-compact"
+                    placeholder="Поиск: имя, контакт, класс, пакет, комментарий, ID"
+                    autocomplete="off"
+                  >
+                </div>
+              </div>
+
+              <div id="coachingStatusPills" class="admin-status-pills" role="group" aria-label="Фильтр заявок на тренировки по статусу"></div>
+            </div>
+
+            <div id="coachingTableWrap" class="admin-table-wrap">
+              <table class="admin-table admin-coaching-table">
+                <thead>
+                  <tr>
+                    <th>Заявка</th>
+                    <th>Клиент</th>
+                    <th>Пакет и цена</th>
+                    <th>Квалификация</th>
+                    <th>Статус</th>
+                    <th>Комментарий</th>
+                    <th>Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="coachingTableBody"></tbody>
+              </table>
+            </div>
+
+            <div id="coachingEmpty" class="admin-empty" hidden>
+              Заявок на индивидуальные тренировки пока нет.
             </div>
           </div>
         </div>
