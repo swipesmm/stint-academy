@@ -870,12 +870,30 @@
       if (errorBox) errorBox.textContent = msg || '';
     }
 
-    function centerItemInTrack(track, item, smooth) {
-      if (!track || !item) return;
-      const targetLeft = item.offsetLeft - (track.clientWidth / 2) + (item.offsetWidth / 2);
-      track.scrollTo({
-        left: Math.max(0, targetLeft),
-        behavior: smooth ? 'smooth' : 'auto'
+    function updateTimePickerArrows(picker) {
+      if (!picker) return;
+      const track = picker.querySelector('.time-picker-track');
+      const prevArrow = picker.querySelector('.time-picker-arrow.is-prev');
+      const nextArrow = picker.querySelector('.time-picker-arrow.is-next');
+      if (!track) return;
+
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      const atStart = track.scrollLeft <= 1;
+      const atEnd = maxScroll <= 1 || track.scrollLeft >= maxScroll - 1;
+
+      if (prevArrow) prevArrow.disabled = atStart;
+      if (nextArrow) nextArrow.disabled = atEnd;
+    }
+
+    function resetTimePickerScroll(picker) {
+      if (!picker) return;
+      const track = picker.querySelector('.time-picker-track');
+      if (!track) return;
+      track.scrollLeft = 0;
+      updateTimePickerArrows(picker);
+      requestAnimationFrame(() => {
+        track.scrollLeft = 0;
+        updateTimePickerArrows(picker);
       });
     }
 
@@ -890,9 +908,8 @@
       });
     }
 
-    function selectTimeIndexInPicker(picker, index, smooth) {
+    function selectTimeIndexInPicker(picker, index) {
       const key = picker.dataset.timePicker;
-      const track = picker.querySelector('.time-picker-track');
       const items = Array.from(picker.querySelectorAll('.time-picker-item'));
       const skipBtn = coachingQuiz.querySelector(`[data-quiz-skip="${key}"]`);
       if (!items.length) return;
@@ -912,7 +929,6 @@
         skipBtn.classList.remove('is-active');
         skipBtn.setAttribute('aria-pressed', 'false');
       }
-      centerItemInTrack(track, chosen, smooth);
       setQuizError('');
     }
 
@@ -947,7 +963,7 @@
           btn.setAttribute('role', 'option');
           btn.setAttribute('aria-selected', String(idx === defaultIdx));
           btn.textContent = val;
-          btn.addEventListener('click', () => selectTimeIndexInPicker(picker, idx, true));
+          btn.addEventListener('click', () => selectTimeIndexInPicker(picker, idx));
           track.appendChild(btn);
         });
 
@@ -960,6 +976,8 @@
         const defaultVal = values[defaultIdx] || '';
         if (key === 'monza') quizState.monzaTime = defaultVal;
         if (key === 'spa') quizState.spaTime = defaultVal;
+
+        resetTimePickerScroll(picker);
       });
     }
 
@@ -994,13 +1012,7 @@
       if (quizState.step === 3 || quizState.step === 4) {
         const pickerKey = quizState.step === 3 ? 'monza' : 'spa';
         const picker = coachingQuiz.querySelector(`[data-time-picker="${pickerKey}"]`);
-        if (picker) {
-          const track = picker.querySelector('.time-picker-track');
-          const activeItem = picker.querySelector('.time-picker-item.is-active');
-          if (track && activeItem) {
-            requestAnimationFrame(() => centerItemInTrack(track, activeItem, false));
-          }
-        }
+        resetTimePickerScroll(picker);
       }
 
       if (quizState.step === 5) {
@@ -1040,25 +1052,31 @@
     });
 
     // Шаги 3 и 4: стрелки навигации каруселей Monza и Spa
+    const TIME_SCROLL_STEP = 260;
     timePickers.forEach(picker => {
+      const track = picker.querySelector('.time-picker-track');
       const prevArrow = picker.querySelector('.time-picker-arrow.is-prev');
       const nextArrow = picker.querySelector('.time-picker-arrow.is-next');
 
-      if (prevArrow) {
+      if (prevArrow && track) {
         prevArrow.addEventListener('click', () => {
-          const items = Array.from(picker.querySelectorAll('.time-picker-item'));
-          const currentIdx = items.findIndex(el => el.classList.contains('is-active'));
-          selectTimeIndexInPicker(picker, currentIdx === -1 ? 0 : currentIdx - 1, true);
+          track.scrollBy({ left: -TIME_SCROLL_STEP, behavior: 'smooth' });
         });
       }
 
-      if (nextArrow) {
+      if (nextArrow && track) {
         nextArrow.addEventListener('click', () => {
-          const items = Array.from(picker.querySelectorAll('.time-picker-item'));
-          const currentIdx = items.findIndex(el => el.classList.contains('is-active'));
-          selectTimeIndexInPicker(picker, currentIdx === -1 ? 0 : currentIdx + 1, true);
+          track.scrollBy({ left: TIME_SCROLL_STEP, behavior: 'smooth' });
         });
       }
+
+      if (track) {
+        track.addEventListener('scroll', () => updateTimePickerArrows(picker), { passive: true });
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      timePickers.forEach(updateTimePickerArrows);
     });
 
     skipBtns.forEach(btn => {

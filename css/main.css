@@ -1,5 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html, body, main, .section {
   max-width: 100%;
   overflow-x: clip;
@@ -3772,7 +3774,7 @@ section.hero p.lead.hero-lead {
   box-shadow: 0 0 0 3px rgba(29, 148, 238, 0.14);
 }
 
-/* Шаги 2 и 3: горизонтальная карусель выбора времени */
+/* Шаги 3 и 4: горизонтальная карусель выбора времени */
 .time-picker {
   display: flex;
   align-items: center;
@@ -3786,6 +3788,7 @@ section.hero p.lead.hero-lead {
   width: 40px;
   height: 40px;
   flex: 0 0 40px;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 1px solid var(--border-strong);
   background: #FFFFFF;
@@ -3793,29 +3796,35 @@ section.hero p.lead.hero-lead {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
 }
 
-.time-picker-arrow:hover {
+.time-picker-arrow:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
   background: #F4F9FF;
 }
 
-.time-picker-arrow:active {
+.time-picker-arrow:active:not(:disabled) {
   transform: scale(0.94);
+}
+
+.time-picker-arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
 }
 
 .time-picker-track {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -3841,7 +3850,7 @@ section.hero p.lead.hero-lead {
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   text-align: center;
-  scroll-snap-align: center;
+  scroll-snap-align: start;
   cursor: pointer;
   transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, font-size 0.2s ease;
 }
