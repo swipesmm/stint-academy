@@ -316,15 +316,34 @@
                     required
                   >
                 </div>
+                <div class="admin-field admin-field-discount-type">
+                  <label for="promoDiscountTypeSelect" class="admin-field-label">Тип скидки</label>
+                  <select id="promoDiscountTypeSelect" class="input admin-input-compact admin-select-input">
+                    <option value="percent" selected>% (процент)</option>
+                    <option value="fixed">₽ (фикс)</option>
+                  </select>
+                </div>
                 <div class="admin-field admin-field-discount">
-                  <label for="promoDiscountInput" class="admin-field-label">Скидка, ₽</label>
+                  <label for="promoDiscountInput" id="promoDiscountLabel" class="admin-field-label">Скидка, %</label>
                   <input
                     type="number"
                     id="promoDiscountInput"
                     class="input admin-input-compact"
-                    placeholder="По умолчанию"
-                    min="0"
-                    step="100"
+                    placeholder="10"
+                    value="10"
+                    min="1"
+                    max="100"
+                    step="1"
+                    required
+                  >
+                </div>
+                <div class="admin-field admin-field-expires">
+                  <label for="promoExpiresInput" class="admin-field-label">Действует до (МСК)</label>
+                  <input
+                    type="datetime-local"
+                    id="promoExpiresInput"
+                    class="input admin-input-compact"
+                    title="Оставьте пустым для бессрочного промокода"
                   >
                 </div>
                 <div class="admin-field admin-field-submit">
@@ -347,6 +366,7 @@
                     <tr>
                       <th>Код</th>
                       <th>Владелец</th>
+                      <th>Скидка и срок</th>
                       <th>Статистика (Заявки / Оплаты / К выплате)</th>
                       <th>Статус</th>
                       <th>Ссылки и управление</th>

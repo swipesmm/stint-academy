@@ -802,6 +802,35 @@
   border: 1px solid var(--border-strong);
 }
 
+.admin-status-badge.is-expired {
+  background: rgba(234, 88, 12, 0.12);
+  color: #c2410c;
+  border: 1px solid rgba(234, 88, 12, 0.28);
+}
+
+.admin-promo-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.admin-promo-discount-val {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.admin-promo-expires-val {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.admin-promo-expires-val.is-expired {
+  color: #c2410c;
+  font-weight: 600;
+}
+
 .admin-promo-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1127,7 +1156,11 @@
   }
 
   .admin-promo-form {
-    grid-template-columns: 1fr 1.4fr 0.75fr auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .admin-promo-form .admin-field-submit {
+    justify-self: start;
   }
 
   .admin-participant-form {

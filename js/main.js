@@ -138,7 +138,8 @@
 
   // 5. Тарифы, пересчет цен и промокоды
   let selectedPlanKey = 'setups';
-  let appliedPromoCode = '';
+  let appliedPromo = null;
+  let promoErrorText = '';
 
   const promoInput = document.getElementById('promoInput');
   const promoBtn = document.getElementById('promoApplyBtn');
@@ -152,6 +153,33 @@
   const priceInputEl = document.getElementById('priceInput');
 
   const formatNum = n => Number(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+  function formatPromoDiscountText(promoObj) {
+    if (!promoObj) return '';
+    if (promoObj.discount_type === 'fixed') {
+      return `${formatNum(promoObj.discount || 0)} ₽`;
+    }
+    return `${promoObj.discount || 10}%`;
+  }
+
+  function getPlanPrice(planKey) {
+    const plan = PLANS[planKey];
+    if (!plan) return 0;
+    if (!appliedPromo) return plan.base;
+    if (appliedPromo.prices && typeof appliedPromo.prices[planKey] === 'number') {
+      return appliedPromo.prices[planKey];
+    }
+    const dtype = appliedPromo.discount_type === 'fixed' ? 'fixed' : 'percent';
+    const dval = Number(appliedPromo.discount || 0);
+    if (dval <= 0) return plan.base;
+    if (dtype === 'fixed') {
+      return Math.max(0, plan.base - dval);
+    }
+    if (dval === 10 && typeof plan.promo === 'number') {
+      return plan.promo;
+    }
+    return Math.max(0, Math.round(plan.base * (100 - Math.min(100, dval)) / 100));
+  }
 
   function animatePrice(el, toValue) {
     if (!el) return;
@@ -172,7 +200,7 @@
   }
 
   function updatePricingUI() {
-    const usePromo = Boolean(appliedPromoCode);
+    const usePromo = Boolean(appliedPromo && appliedPromo.code);
 
     planCards.forEach(card => {
       const key = card.dataset.plan;
@@ -180,11 +208,11 @@
       if (!plan) return;
       card.classList.toggle('is-selected', key === selectedPlanKey);
       const priceEl = card.querySelector('[data-price-value]');
-      animatePrice(priceEl, usePromo ? plan.promo : plan.base);
+      animatePrice(priceEl, getPlanPrice(key));
     });
 
     const activePlan = PLANS[selectedPlanKey];
-    const finalPrice = usePromo ? activePlan.promo : activePlan.base;
+    const finalPrice = getPlanPrice(selectedPlanKey);
 
     if (selectedPlanNameEl) selectedPlanNameEl.textContent = activePlan.name;
     if (priceCurrent) animatePrice(priceCurrent, finalPrice);
@@ -192,7 +220,7 @@
     if (priceInputEl) priceInputEl.value = String(finalPrice);
 
     if (priceOld) {
-      if (usePromo) {
+      if (usePromo && finalPrice < activePlan.base) {
         priceOld.textContent = formatNum(activePlan.base) + ' ₽';
         priceOld.style.display = 'inline';
       } else {
@@ -201,14 +229,20 @@
     }
 
     if (selectedPlanNoteEl) {
-      selectedPlanNoteEl.textContent = usePromo
-        ? `Промокод ${appliedPromoCode} применен: скидка 10% зафиксирована.`
-        : 'Введите партнерский промокод справа, чтобы зафиксировать скидку 10% на выбранный тариф.';
+      if (usePromo) {
+        const discText = formatPromoDiscountText(appliedPromo);
+        selectedPlanNoteEl.textContent = `Промокод ${appliedPromo.code} применен: скидка ${discText} зафиксирована.`;
+      } else if (promoErrorText) {
+        selectedPlanNoteEl.textContent = promoErrorText;
+      } else {
+        selectedPlanNoteEl.textContent = 'Введите промокод справа, если он у вас есть, чтобы зафиксировать скидку на выбранный тариф.';
+      }
     }
   }
 
-  function resetPromoUI() {
-    appliedPromoCode = '';
+  function resetPromoUI(errorMsg = '') {
+    appliedPromo = null;
+    promoErrorText = errorMsg;
     if (promoBadge) promoBadge.classList.remove('is-visible');
     updatePricingUI();
   }
@@ -216,13 +250,14 @@
   async function applyPromo(code) {
     const clean = (code || '').trim().toUpperCase();
     if (!clean) {
-      resetPromoUI();
+      resetPromoUI('');
       return '';
     }
 
     if (!FORM_ENDPOINT) {
       if (clean.length >= 3) {
-        appliedPromoCode = clean;
+        appliedPromo = { code: clean, discount: 10, discount_type: 'percent', prices: null };
+        promoErrorText = '';
         if (promoBadge) {
           promoBadge.textContent = 'Промокод ' + clean + ' активен: скидка 10%';
           promoBadge.classList.add('is-visible');
@@ -230,7 +265,7 @@
         updatePricingUI();
         return clean;
       }
-      resetPromoUI();
+      resetPromoUI('Промокод не найден или неактивен.');
       return '';
     }
 
@@ -238,18 +273,27 @@
       const resp = await fetch(`${FORM_ENDPOINT}?action=promo&code=${encodeURIComponent(clean)}`);
       const data = await resp.json();
       if (data && data.valid) {
-        appliedPromoCode = data.code || clean;
+        appliedPromo = {
+          code: data.code || clean,
+          discount: Number(data.discount || 10),
+          discount_type: data.discount_type === 'fixed' ? 'fixed' : 'percent',
+          prices: data.prices && typeof data.prices === 'object' ? data.prices : null
+        };
+        promoErrorText = '';
         if (promoBadge) {
-          promoBadge.textContent = `Промокод ${appliedPromoCode} активен: скидка ${data.discount || 10}%`;
+          promoBadge.textContent = `Промокод ${appliedPromo.code} активен: скидка ${formatPromoDiscountText(appliedPromo)}`;
           promoBadge.classList.add('is-visible');
         }
         updatePricingUI();
-        return appliedPromoCode;
+        return appliedPromo.code;
       }
-      resetPromoUI();
+      const errMsg = data && data.expired
+        ? 'Срок действия промокода истёк.'
+        : 'Промокод не найден или неактивен.';
+      resetPromoUI(errMsg);
       return '';
     } catch (e) {
-      resetPromoUI();
+      resetPromoUI('Не удалось проверить промокод. Попробуйте ещё раз.');
       return '';
     }
   }
@@ -343,7 +387,7 @@
       lastSubmitAt = Date.now();
       const promo = promoRaw ? await applyPromo(promoRaw) : '';
       const activePlan = PLANS[selectedPlanKey];
-      const finalPrice = promo ? activePlan.promo : activePlan.base;
+      const finalPrice = getPlanPrice(selectedPlanKey);
 
       const payload = {
         type: 'lead',

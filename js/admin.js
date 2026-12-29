@@ -88,7 +88,10 @@
   const createPromoForm = document.getElementById('createPromoForm');
   const promoCodeInput = document.getElementById('promoCodeInput');
   const promoOwnerInput = document.getElementById('promoOwnerInput');
+  const promoDiscountTypeSelect = document.getElementById('promoDiscountTypeSelect');
+  const promoDiscountLabel = document.getElementById('promoDiscountLabel');
   const promoDiscountInput = document.getElementById('promoDiscountInput');
+  const promoExpiresInput = document.getElementById('promoExpiresInput');
   const createPromoBtn = document.getElementById('createPromoBtn');
   const promosTableWrap = document.getElementById('promosTableWrap');
   const promosTableBody = document.getElementById('promosTableBody');
@@ -1539,6 +1542,44 @@
     return statsMap;
   }
 
+  function formatPromoDiscount(promo) {
+    const type = promo && promo.discount_type === 'fixed' ? 'fixed' : 'percent';
+    const val = Number(promo && promo.discount);
+    if (!Number.isFinite(val) || val <= 0) {
+      return type === 'fixed' ? '0 ₽' : '-10%';
+    }
+    return type === 'fixed' ? `-${formatMoney(val)}` : `-${val}%`;
+  }
+
+  function formatPromoExpires(expiresAt) {
+    const raw = String(expiresAt || '').trim();
+    if (!raw) return 'Бессрочный';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return `до ${raw}`;
+    try {
+      const formatted = new Intl.DateTimeFormat('ru-RU', {
+        timeZone: 'Europe/Moscow',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).format(d);
+      return `до ${formatted} МСК`;
+    } catch (e) {
+      return `до ${raw}`;
+    }
+  }
+
+  function isPromoExpiredClient(promo) {
+    if (promo && typeof promo.expired === 'boolean') return promo.expired;
+    const raw = String((promo && promo.expires_at) || '').trim();
+    if (!raw) return false;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return false;
+    return Date.now() > d.getTime();
+  }
+
   function renderPromosTable() {
     promosTableBody.textContent = '';
 
@@ -1561,6 +1602,7 @@
       const paidTotal = stats.paid + stats.confirmed;
       const payoutAmount = stats.confirmed * PARTNER_PAYOUT_RATE;
       const isActive = promo.active !== false;
+      const isExpired = isPromoExpiredClient(promo);
 
       // 1. Код
       const tdCode = createCell('Код');
@@ -1573,7 +1615,24 @@
       const tdOwner = createCell('Владелец');
       tdOwner.textContent = promo.owner ? String(promo.owner) : '-';
 
-      // 3. Статистика
+      // 3. Скидка и срок
+      const tdMeta = createCell('Скидка и срок');
+      const metaBox = document.createElement('div');
+      metaBox.className = 'admin-promo-meta';
+
+      const discSpan = document.createElement('span');
+      discSpan.className = 'admin-promo-discount-val';
+      discSpan.textContent = formatPromoDiscount(promo);
+
+      const expSpan = document.createElement('span');
+      expSpan.className = 'admin-promo-expires-val' + (isExpired ? ' is-expired' : '');
+      expSpan.textContent = formatPromoExpires(promo.expires_at);
+
+      metaBox.appendChild(discSpan);
+      metaBox.appendChild(expSpan);
+      tdMeta.appendChild(metaBox);
+
+      // 4. Статистика
       const tdStats = createCell('Статистика');
       const statsBox = document.createElement('div');
       statsBox.className = 'admin-promo-stats';
@@ -1601,14 +1660,22 @@
       statsBox.appendChild(sPayout);
       tdStats.appendChild(statsBox);
 
-      // 4. Статус
+      // 5. Статус
       const tdStatus = createCell('Статус');
       const badge = document.createElement('span');
-      badge.className = 'admin-status-badge ' + (isActive ? 'is-active' : 'is-disabled');
-      badge.textContent = isActive ? 'Активен' : 'Выключен';
+      if (!isActive) {
+        badge.className = 'admin-status-badge is-disabled';
+        badge.textContent = 'Выключен';
+      } else if (isExpired) {
+        badge.className = 'admin-status-badge is-expired';
+        badge.textContent = 'Истёк';
+      } else {
+        badge.className = 'admin-status-badge is-active';
+        badge.textContent = 'Активен';
+      }
       tdStatus.appendChild(badge);
 
-      // 5. Кнопки управления
+      // 6. Кнопки управления
       const tdActions = createCell('Ссылки и управление');
       const actionsBox = document.createElement('div');
       actionsBox.className = 'admin-promo-actions';
@@ -1660,6 +1727,7 @@
 
       tr.appendChild(tdCode);
       tr.appendChild(tdOwner);
+      tr.appendChild(tdMeta);
       tr.appendChild(tdStats);
       tr.appendChild(tdStatus);
       tr.appendChild(tdActions);
@@ -2396,31 +2464,70 @@
     } catch (e) {}
   });
 
+  function syncPromoDiscountInputUI() {
+    if (!promoDiscountTypeSelect || !promoDiscountInput) return;
+    const isFixed = promoDiscountTypeSelect.value === 'fixed';
+    if (promoDiscountLabel) {
+      promoDiscountLabel.textContent = isFixed ? 'Скидка, ₽' : 'Скидка, %';
+    }
+    if (isFixed) {
+      promoDiscountInput.removeAttribute('max');
+      promoDiscountInput.step = '100';
+      promoDiscountInput.placeholder = 'Например, 3000';
+      if (promoDiscountInput.value === '10') promoDiscountInput.value = '2000';
+    } else {
+      promoDiscountInput.max = '100';
+      promoDiscountInput.step = '1';
+      promoDiscountInput.placeholder = '10';
+      if (!promoDiscountInput.value || Number(promoDiscountInput.value) > 100) {
+        promoDiscountInput.value = '10';
+      }
+    }
+  }
+
+  if (promoDiscountTypeSelect) {
+    promoDiscountTypeSelect.addEventListener('change', syncPromoDiscountInputUI);
+    syncPromoDiscountInputUI();
+  }
+
   createPromoForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const code = promoCodeInput.value.trim().toUpperCase();
     const owner = promoOwnerInput.value.trim();
+    const discountType = promoDiscountTypeSelect ? promoDiscountTypeSelect.value : 'percent';
     const discountRaw = promoDiscountInput.value.trim();
+    const expiresAt = promoExpiresInput ? promoExpiresInput.value.trim() : '';
 
     if (!code || !owner) {
       showToast('Укажите код и владельца промокода', 'error');
       return;
     }
 
-    const payload = { code, owner };
-    if (discountRaw !== '') {
-      const discountNum = Number(discountRaw);
-      if (!Number.isFinite(discountNum) || discountNum < 0) {
-        showToast('Некорректное значение скидки', 'error');
-        return;
-      }
-      payload.discount = discountNum;
+    const discountNum = discountRaw === '' ? (discountType === 'percent' ? 10 : 0) : Number(discountRaw);
+    if (!Number.isFinite(discountNum) || discountNum <= 0) {
+      showToast('Укажите скидку больше 0', 'error');
+      return;
     }
+    if (discountType === 'percent' && discountNum > 100) {
+      showToast('Скидка в процентах не может быть больше 100%', 'error');
+      return;
+    }
+
+    const payload = {
+      code,
+      owner,
+      discount_type: discountType,
+      discount: Math.round(discountNum),
+      expires_at: expiresAt
+    };
 
     createPromoBtn.disabled = true;
     try {
       await apiPost('admin_create_promo', payload);
       createPromoForm.reset();
+      if (promoDiscountTypeSelect) promoDiscountTypeSelect.value = 'percent';
+      promoDiscountInput.value = '10';
+      syncPromoDiscountInputUI();
       showToast('Промокод создан', 'success');
       await loadOverview(state.adminKey, { silent: true });
     } catch (err) {
