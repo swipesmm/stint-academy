@@ -1720,9 +1720,38 @@
         }
       });
 
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-ghost admin-mini-btn';
+      deleteBtn.textContent = 'Удалить';
+      deleteBtn.addEventListener('click', async () => {
+        if (!code) return;
+        if (!window.confirm(`Удалить промокод "${code}"? История существующих заявок сохранится.`)) {
+          return;
+        }
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_promo', { code: code });
+          state.promos = state.promos.filter(
+            (item) => String(item.code || '').trim().toUpperCase() !== upperCode
+          );
+          renderKpisAndCounts();
+          renderLeadPromoDropdown();
+          renderPromosTable();
+          showToast('Промокод удален', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить промокод', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
       actionsBox.appendChild(cabinetBtn);
       actionsBox.appendChild(refBtn);
       actionsBox.appendChild(toggleBtn);
+      actionsBox.appendChild(deleteBtn);
       tdActions.appendChild(actionsBox);
 
       tr.appendChild(tdCode);
