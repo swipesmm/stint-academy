@@ -1,8 +1,16 @@
 (() => {
   const API_URL = 'https://functions.yandexcloud.net/d4ejp67aftq29hjcdf7q';
   const STORAGE_KEY = 'stint_admin_key';
+  const MODE_STORAGE_KEY = 'stint_admin_mode';
   const PARTNER_PAYOUT_RATE = 3000;
   const PORTAL_BASE_URL = 'https://stintacademy.ru/portal.html?token=';
+
+  const MODE_TABS = {
+    business: ['leads', 'coaching', 'promos', 'partners'],
+    lms: ['participants', 'homeworks', 'modules', 'materials', 'leaderboard']
+  };
+
+  const ALL_PLAN_KEYS = ['base', 'setups', 'engineer'];
 
   const PLAN_LABELS = {
     base: 'Базовый',
@@ -31,6 +39,14 @@
   const VALID_STATUSES = EDITABLE_STATUSES.map((item) => item.value);
   const STATUS_DOT_MAP = Object.fromEntries(EDITABLE_STATUSES.map((item) => [item.value, item.dotClass]));
 
+  const HW_STATUS_ITEMS = [
+    { value: 'all', label: 'Все' },
+    { value: 'На проверке', label: 'На проверке' },
+    { value: 'На доработку', label: 'На доработку' },
+    { value: 'Принято', label: 'Принято' }
+  ];
+  const HW_EDITABLE_STATUSES = HW_STATUS_ITEMS.filter((item) => item.value !== 'all');
+
   // DOM-элементы
   const loginSection = document.getElementById('loginSection');
   const loadingSection = document.getElementById('loadingSection');
@@ -45,6 +61,14 @@
   const refreshBtn = document.getElementById('refreshBtn');
   const logoutBtn = document.getElementById('logoutBtn');
 
+  const modeButtons = Array.from(document.querySelectorAll('.admin-mode-btn'));
+  const modePendingBadge = document.getElementById('modePendingBadge');
+  const businessKpiGrid = document.getElementById('businessKpiGrid');
+  const lmsSummaryBar = document.getElementById('lmsSummaryBar');
+  const lmsKpiActiveStudents = document.getElementById('lmsKpiActiveStudents');
+  const lmsKpiPendingHw = document.getElementById('lmsKpiPendingHw');
+  const lmsKpiOpenModules = document.getElementById('lmsKpiOpenModules');
+
   const kpiTotalLeads = document.getElementById('kpiTotalLeads');
   const kpiTotalSub = document.getElementById('kpiTotalSub');
   const kpiPaidConfirmed = document.getElementById('kpiPaidConfirmed');
@@ -58,8 +82,10 @@
   const tabCountPromos = document.getElementById('tabCountPromos');
   const tabCountPartners = document.getElementById('tabCountPartners');
   const tabCountParticipants = document.getElementById('tabCountParticipants');
+  const tabCountHomeworks = document.getElementById('tabCountHomeworks');
   const tabCountModules = document.getElementById('tabCountModules');
   const tabCountMaterials = document.getElementById('tabCountMaterials');
+  const tabCountLeaderboard = document.getElementById('tabCountLeaderboard');
   const tabButtons = Array.from(document.querySelectorAll('.admin-tab-pill'));
   const tabPanels = {
     leads: document.getElementById('tabPanelLeads'),
@@ -67,8 +93,10 @@
     promos: document.getElementById('tabPanelPromos'),
     partners: document.getElementById('tabPanelPartners'),
     participants: document.getElementById('tabPanelParticipants'),
+    homeworks: document.getElementById('tabPanelHomeworks'),
     modules: document.getElementById('tabPanelModules'),
-    materials: document.getElementById('tabPanelMaterials')
+    materials: document.getElementById('tabPanelMaterials'),
+    leaderboard: document.getElementById('tabPanelLeaderboard')
   };
 
   const leadSearchInput = document.getElementById('leadSearchInput');
@@ -110,6 +138,17 @@
   const participantsTableBody = document.getElementById('participantsTableBody');
   const participantsEmpty = document.getElementById('participantsEmpty');
 
+  const hwSearchInput = document.getElementById('hwSearchInput');
+  const hwModuleFilter = document.getElementById('hwModuleFilter');
+  const hwRefreshBtn = document.getElementById('hwRefreshBtn');
+  const hwStatusPills = document.getElementById('hwStatusPills');
+  const hwLoading = document.getElementById('hwLoading');
+  const hwError = document.getElementById('hwError');
+  const hwErrorText = document.getElementById('hwErrorText');
+  const hwRetryBtn = document.getElementById('hwRetryBtn');
+  const hwSubmissionsList = document.getElementById('hwSubmissionsList');
+  const hwEmpty = document.getElementById('hwEmpty');
+
   const moduleFormTitle = document.getElementById('moduleFormTitle');
   const moduleCancelEditBtn = document.getElementById('moduleCancelEditBtn');
   const moduleForm = document.getElementById('moduleForm');
@@ -135,6 +174,7 @@
   const materialTitleInput = document.getElementById('materialTitleInput');
   const materialUrlInput = document.getElementById('materialUrlInput');
   const materialDescInput = document.getElementById('materialDescInput');
+  const materialPlanCheckboxes = Array.from(document.querySelectorAll('.js-material-plan'));
   const materialIsActiveInput = document.getElementById('materialIsActiveInput');
   const materialSubmitBtn = document.getElementById('materialSubmitBtn');
   const materialSubmitLabel = document.getElementById('materialSubmitLabel');
@@ -142,10 +182,26 @@
   const materialsTableBody = document.getElementById('materialsTableBody');
   const materialsEmpty = document.getElementById('materialsEmpty');
 
+  const leaderboardFormTitle = document.getElementById('leaderboardFormTitle');
+  const leaderboardForm = document.getElementById('leaderboardForm');
+  const leaderboardOriginalNameInput = document.getElementById('leaderboardOriginalNameInput');
+  const leaderboardNameInput = document.getElementById('leaderboardNameInput');
+  const leaderboardParticipantsList = document.getElementById('leaderboardParticipantsList');
+  const leaderboardPointsInput = document.getElementById('leaderboardPointsInput');
+  const leaderboardSubmitBtn = document.getElementById('leaderboardSubmitBtn');
+  const leaderboardSubmitLabel = document.getElementById('leaderboardSubmitLabel');
+  const leaderboardCancelBtn = document.getElementById('leaderboardCancelBtn');
+  const leaderboardSearchBar = document.getElementById('leaderboardSearchBar');
+  const leaderboardSearchInput = document.getElementById('leaderboardSearchInput');
+  const leaderboardTableWrap = document.getElementById('leaderboardTableWrap');
+  const leaderboardTableBody = document.getElementById('leaderboardTableBody');
+  const leaderboardEmpty = document.getElementById('leaderboardEmpty');
+
   const toastContainer = document.getElementById('toastContainer');
 
   const state = {
     adminKey: '',
+    activeMode: 'business',
     activeTab: 'leads',
     statusFilter: 'all',
     promoFilter: 'all',
@@ -157,8 +213,17 @@
     promos: [],
     partnerRequests: [],
     participants: [],
+    submissions: [],
+    hwStatusFilter: 'all',
+    hwModuleFilter: 'all',
+    hwSearchQuery: '',
+    hwLoading: false,
+    hwError: '',
+    expandedHwIds: new Set(),
     modules: [],
     materials: [],
+    leaderboard: [],
+    leaderboardSearchQuery: '',
     editingModuleAssetsJson: '[]',
     pendingFiles: new Map()
   };
@@ -517,8 +582,35 @@
     tabCountPromos.textContent = String(promos.length);
     tabCountPartners.textContent = String(partnerRequests.length);
     if (tabCountParticipants) tabCountParticipants.textContent = String(state.participants.length);
+
+    const pendingHwCount = state.submissions.filter(
+      (sub) => normalizeHwStatus(sub.status) === 'На проверке'
+    ).length;
+    if (tabCountHomeworks) {
+      tabCountHomeworks.textContent = String(pendingHwCount);
+      tabCountHomeworks.classList.toggle('is-pending-alert', pendingHwCount > 0);
+    }
+    if (modePendingBadge) {
+      modePendingBadge.textContent = String(pendingHwCount);
+      modePendingBadge.hidden = pendingHwCount <= 0;
+    }
+
     if (tabCountModules) tabCountModules.textContent = String(state.modules.length);
     if (tabCountMaterials) tabCountMaterials.textContent = String(state.materials.length);
+    if (tabCountLeaderboard) tabCountLeaderboard.textContent = String(state.leaderboard.length);
+
+    // Компактная сводка режима Обучение
+    if (lmsKpiActiveStudents) {
+      const activeStudents = state.participants.filter((p) => p && Boolean(p.active)).length;
+      lmsKpiActiveStudents.textContent = String(activeStudents);
+    }
+    if (lmsKpiPendingHw) {
+      lmsKpiPendingHw.textContent = String(pendingHwCount);
+    }
+    if (lmsKpiOpenModules) {
+      const openModules = state.modules.filter((m) => m && Boolean(m.is_open)).length;
+      lmsKpiOpenModules.textContent = `${openModules} / ${state.modules.length}`;
+    }
   }
 
   // Фильтрация заявок
@@ -544,7 +636,7 @@
           lead.name,
           lead.telegram,
           promoCode,
-          lead.comment
+          lead.admin_comment
         ]
           .map((v) => String(v || '').toLowerCase())
           .join(' ');
@@ -850,7 +942,7 @@
       commentInput.type = 'text';
       commentInput.className = 'admin-comment-input';
       commentInput.placeholder = 'Комментарий...';
-      commentInput.value = lead.comment ? String(lead.comment) : '';
+      commentInput.value = lead.admin_comment ? String(lead.admin_comment) : '';
       commentInput.setAttribute('aria-label', 'Комментарий к заявке #' + displayId);
       tdComment.appendChild(commentInput);
 
@@ -939,7 +1031,7 @@
           const payload = {
             lead_id: leadId,
             status: newStatus,
-            comment: newComment
+            admin_comment: newComment
           };
 
           if (pendingFile) {
@@ -952,7 +1044,7 @@
           await apiPost('admin_update_lead', payload);
 
           lead.status = newStatus;
-          lead.comment = newComment;
+          lead.admin_comment = newComment;
           if (pendingFile) {
             lead.has_receipt = true;
             state.pendingFiles.delete(String(leadId));
@@ -1500,7 +1592,7 @@
         lead.price !== null && lead.price !== undefined ? lead.price : '',
         getLeadPromo(lead),
         statusLabelMap[statusValue] || statusValue,
-        lead.comment || '',
+        lead.admin_comment || '',
         lead.has_receipt ? 'Да' : 'Нет'
       ];
       rows.push(row.map(escapeCsvCell).join(','));
@@ -1839,7 +1931,7 @@
 
         deleteBtn.disabled = true;
         try {
-          await apiPost('admin_delete_partner_request', { id: reqId, request_id: reqId });
+          await apiPost('admin_delete_partner_request', { partner_id: reqId });
           state.partnerRequests = state.partnerRequests.filter((item) => {
             const itemId = item.id !== undefined && item.id !== null ? item.id : item.request_id;
             return itemId !== reqId;
@@ -2137,6 +2229,7 @@
           }
           renderKpisAndCounts();
           renderModulesTable();
+          renderHwModuleDropdown();
           showToast('Модуль удален', 'success');
         } catch (err) {
           if (!handleAuthError(err)) {
@@ -2161,12 +2254,63 @@
   }
 
   // Вкладка «Материалы»
+  function parseAllowedPlans(raw) {
+    let tokens = [];
+    if (Array.isArray(raw)) {
+      tokens = raw.map((item) => String(item || '').trim());
+    } else if (typeof raw === 'string') {
+      const text = raw.trim();
+      if (!text) return ALL_PLAN_KEYS.slice();
+      if (text.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed)) {
+            tokens = parsed.map((item) => String(item || '').trim());
+          } else {
+            tokens = text.split(',').map((s) => s.trim());
+          }
+        } catch (e) {
+          tokens = text.split(',').map((s) => s.trim());
+        }
+      } else {
+        tokens = text.split(',').map((s) => s.trim());
+      }
+    } else {
+      return ALL_PLAN_KEYS.slice();
+    }
+
+    const matched = new Set();
+    tokens.forEach((tok) => {
+      const t = tok.toLowerCase();
+      if (t === 'base' || t === 'базовый') matched.add('base');
+      else if (t === 'setups' || t === 'сетапы +' || t === 'сетапы+' || t === 'сетапы') matched.add('setups');
+      else if (t === 'engineer' || t === 'личный инженер' || t === 'инженер') matched.add('engineer');
+    });
+
+    const ordered = ALL_PLAN_KEYS.filter((k) => matched.has(k));
+    return ordered.length > 0 ? ordered : ALL_PLAN_KEYS.slice();
+  }
+
+  function setSelectedMaterialPlans(plans) {
+    const allowedSet = new Set(parseAllowedPlans(plans));
+    materialPlanCheckboxes.forEach((cb) => {
+      cb.checked = allowedSet.has(cb.value);
+    });
+  }
+
+  function getSelectedMaterialPlans() {
+    return materialPlanCheckboxes
+      .filter((cb) => cb.checked && ALL_PLAN_KEYS.includes(cb.value))
+      .map((cb) => cb.value);
+  }
+
   function resetMaterialForm() {
     if (!materialForm) return;
     materialForm.reset();
     materialIdInput.value = '';
     materialOrderInput.value = String(state.materials.length + 1);
     materialIsActiveInput.checked = true;
+    setSelectedMaterialPlans(ALL_PLAN_KEYS);
     materialFormTitle.textContent = 'НОВЫЙ МАТЕРИАЛ';
     materialSubmitLabel.textContent = 'Сохранить материал';
     materialCancelEditBtn.hidden = true;
@@ -2180,6 +2324,7 @@
     materialUrlInput.value = mat.url || '';
     materialDescInput.value = mat.description || '';
     materialIsActiveInput.checked = Boolean(mat.is_active);
+    setSelectedMaterialPlans(mat.allowed_plans);
 
     materialFormTitle.textContent = 'РЕДАКТИРОВАНИЕ МАТЕРИАЛА';
     materialSubmitLabel.textContent = 'Сохранить изменения';
@@ -2254,14 +2399,28 @@
         tdUrl.textContent = mat.url ? String(mat.url) : '-';
       }
 
-      // 4. Статус
+      // 4. Тарифы
+      const tdPlans = createCell('Тарифы');
+      const plansWrap = document.createElement('div');
+      plansWrap.className = 'admin-material-plans';
+      const allowedPlans = parseAllowedPlans(mat.allowed_plans);
+      allowedPlans.forEach((planKey) => {
+        const pill = document.createElement('span');
+        pill.className = 'admin-hw-plan-pill'
+          + (planKey === 'setups' ? ' is-setups' : planKey === 'engineer' ? ' is-engineer' : '');
+        pill.textContent = PLAN_LABELS[planKey] || planKey;
+        plansWrap.appendChild(pill);
+      });
+      tdPlans.appendChild(plansWrap);
+
+      // 5. Статус
       const tdStatus = createCell('Статус');
       const statusBadge = document.createElement('span');
       statusBadge.className = 'admin-status-badge ' + (isActive ? 'is-active' : 'is-disabled');
       statusBadge.textContent = isActive ? 'Показан' : 'Скрыт';
       tdStatus.appendChild(statusBadge);
 
-      // 5. Управление
+      // 6. Управление
       const tdActions = createCell('Управление');
       const actionsBox = document.createElement('div');
       actionsBox.className = 'admin-promo-actions';
@@ -2307,9 +2466,938 @@
       tr.appendChild(tdOrder);
       tr.appendChild(tdInfo);
       tr.appendChild(tdUrl);
+      tr.appendChild(tdPlans);
       tr.appendChild(tdStatus);
       tr.appendChild(tdActions);
       materialsTableBody.appendChild(tr);
+    });
+  }
+
+  // Вкладка «Проверка ДЗ»
+  function normalizeHwStatus(rawStatus) {
+    const val = String(rawStatus || '').trim().toLowerCase();
+    if (val === 'принято') return 'Принято';
+    if (val === 'на доработку') return 'На доработку';
+    return 'На проверке';
+  }
+
+  function getHwStatusClass(status) {
+    const normalized = normalizeHwStatus(status);
+    if (normalized === 'Принято') return 'is-accepted';
+    if (normalized === 'На доработку') return 'is-rework';
+    return 'is-pending';
+  }
+
+  function formatFileSize(bytes) {
+    const num = Number(bytes);
+    if (!Number.isFinite(num) || num <= 0) return '0 Б';
+    if (num < 1024) return `${num} Б`;
+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} КБ`;
+    return `${(num / (1024 * 1024)).toFixed(2)} МБ`;
+  }
+
+  function getModuleMetaForSubmission(sub) {
+    const modId = String((sub && sub.module_id) || '');
+    const found = state.modules.find((m) => m && String(m.id) === modId) || null;
+    const blockNum = found ? (Number(found.block_num) || 0) : 0;
+    const orderNum = found ? (Number(found.order_num) || 0) : 0;
+    const title = (sub && sub.module_title) || (found && found.title) || 'Без названия';
+    let badgeText = '';
+    if (blockNum > 0 && orderNum > 0) {
+      badgeText = `Блок ${blockNum} · Модуль ${orderNum}`;
+    } else if (orderNum > 0) {
+      badgeText = `Модуль ${orderNum}`;
+    } else if (blockNum > 0) {
+      badgeText = `Блок ${blockNum}`;
+    }
+    return { blockNum, orderNum, title, badgeText };
+  }
+
+  function renderHwModuleDropdown() {
+    if (!hwModuleFilter) return;
+
+    const optionsMap = new Map();
+    const sortedModules = [...state.modules].sort((a, b) => {
+      const blockDiff = (Number(a.block_num) || 0) - (Number(b.block_num) || 0);
+      if (blockDiff !== 0) return blockDiff;
+      return (Number(a.order_num) || 0) - (Number(b.order_num) || 0);
+    });
+
+    sortedModules.forEach((mod) => {
+      if (!mod || !mod.id) return;
+      const b = Number(mod.block_num) || 0;
+      const o = Number(mod.order_num) || 0;
+      const prefix = b > 0 ? `Б${b}·М${o || 1}` : `М${o || 1}`;
+      const label = `${prefix} — ${mod.title || 'Без названия'}`;
+      optionsMap.set(String(mod.id), label);
+    });
+
+    state.submissions.forEach((sub) => {
+      if (!sub || !sub.module_id) return;
+      const idStr = String(sub.module_id);
+      if (!optionsMap.has(idStr)) {
+        optionsMap.set(idStr, sub.module_title || idStr);
+      }
+    });
+
+    const prevValue = state.hwModuleFilter;
+    hwModuleFilter.textContent = '';
+
+    const optAll = document.createElement('option');
+    optAll.value = 'all';
+    optAll.textContent = 'Все модули';
+    hwModuleFilter.appendChild(optAll);
+
+    optionsMap.forEach((label, id) => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = label;
+      hwModuleFilter.appendChild(opt);
+    });
+
+    if (prevValue === 'all' || optionsMap.has(prevValue)) {
+      hwModuleFilter.value = prevValue;
+    } else {
+      state.hwModuleFilter = 'all';
+      hwModuleFilter.value = 'all';
+    }
+  }
+
+  function renderHwStatusPills() {
+    if (!hwStatusPills) return;
+
+    const counts = {
+      all: state.submissions.length,
+      'На проверке': 0,
+      'На доработку': 0,
+      'Принято': 0
+    };
+
+    state.submissions.forEach((sub) => {
+      const st = normalizeHwStatus(sub.status);
+      if (Object.prototype.hasOwnProperty.call(counts, st)) {
+        counts[st] += 1;
+      }
+    });
+
+    hwStatusPills.textContent = '';
+
+    HW_STATUS_ITEMS.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'admin-filter-pill' + (state.hwStatusFilter === item.value ? ' is-active' : '');
+      btn.textContent = `${item.label} (${counts[item.value] || 0})`;
+      btn.addEventListener('click', () => {
+        state.hwStatusFilter = item.value;
+        renderHwStatusPills();
+        renderHomeworksList();
+      });
+      hwStatusPills.appendChild(btn);
+    });
+  }
+
+  function getFilteredSubmissions() {
+    const query = state.hwSearchQuery.trim().toLowerCase();
+
+    return state.submissions.filter((sub) => {
+      if (state.hwStatusFilter !== 'all') {
+        if (normalizeHwStatus(sub.status) !== state.hwStatusFilter) return false;
+      }
+
+      if (state.hwModuleFilter !== 'all') {
+        if (String(sub.module_id || '') !== state.hwModuleFilter) return false;
+      }
+
+      if (query) {
+        const modMeta = getModuleMetaForSubmission(sub);
+        const haystack = [
+          sub.participant_name,
+          sub.participant_telegram,
+          formatPlanLabel(sub.participant_plan),
+          modMeta.title,
+          modMeta.badgeText,
+          sub.comment,
+          sub.expert_comment
+        ]
+          .map((v) => String(v || '').toLowerCase())
+          .join(' ');
+        if (!haystack.includes(query)) return false;
+      }
+
+      return true;
+    });
+  }
+
+  async function downloadHwFile(fileKey, filename, btn) {
+    if (!fileKey) return;
+    // Открываем вкладку синхронно до await для совместимости с Safari
+    const downloadWin = window.open('', '_blank');
+    const prevText = btn.textContent;
+    btn.textContent = 'Загрузка...';
+    btn.disabled = true;
+
+    try {
+      const data = await apiPost('admin_hw_file_url', {
+        file_key: fileKey,
+        filename: filename || ''
+      });
+      if (!data || !data.url) {
+        throw new Error('Ссылка на файл не получена');
+      }
+      if (downloadWin && !downloadWin.closed) {
+        downloadWin.location.href = data.url;
+      } else {
+        window.location.href = data.url;
+      }
+    } catch (err) {
+      if (downloadWin && !downloadWin.closed) downloadWin.close();
+      if (!handleAuthError(err)) {
+        showToast(err.message || 'Не удалось получить ссылку на файл', 'error');
+      }
+    } finally {
+      btn.textContent = prevText;
+      btn.disabled = false;
+    }
+  }
+
+  async function loadSubmissions(key, options) {
+    const opts = options || {};
+    const authKey = key || state.adminKey;
+    if (!authKey) return;
+
+    if (!opts.silent) {
+      state.hwLoading = true;
+      state.hwError = '';
+      renderHomeworksList();
+    }
+    if (hwRefreshBtn && opts.isRefresh) {
+      hwRefreshBtn.disabled = true;
+      hwRefreshBtn.textContent = 'Обновляем...';
+    }
+
+    try {
+      const data = await apiPost('admin_submissions_list', {}, authKey);
+      state.submissions = Array.isArray(data.submissions) ? data.submissions : [];
+      state.hwError = '';
+      if (opts.isRefresh) {
+        showToast('Список ДЗ обновлен', 'success');
+      }
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        const msg = (err && err.message) || 'Не удалось загрузить домашние задания';
+        state.hwError = msg;
+        if (opts.isRefresh || opts.silent) {
+          showToast(msg, 'error');
+        }
+      }
+    } finally {
+      state.hwLoading = false;
+      if (hwRefreshBtn && opts.isRefresh) {
+        hwRefreshBtn.disabled = false;
+        hwRefreshBtn.textContent = 'Обновить ДЗ';
+      }
+      renderKpisAndCounts();
+      renderHwModuleDropdown();
+      renderHwStatusPills();
+      renderHomeworksList();
+    }
+  }
+
+  function renderHomeworksList() {
+    if (!hwSubmissionsList || !hwEmpty || !hwLoading || !hwError) return;
+
+    if (state.hwLoading) {
+      hwLoading.hidden = false;
+      hwError.hidden = true;
+      hwSubmissionsList.hidden = true;
+      hwEmpty.hidden = true;
+      return;
+    }
+
+    hwLoading.hidden = true;
+
+    if (state.hwError) {
+      hwErrorText.textContent = state.hwError;
+      hwError.hidden = false;
+      hwSubmissionsList.hidden = true;
+      hwEmpty.hidden = true;
+      return;
+    }
+
+    hwError.hidden = true;
+
+    const filtered = getFilteredSubmissions();
+    hwSubmissionsList.textContent = '';
+
+    if (filtered.length === 0) {
+      hwSubmissionsList.hidden = true;
+      hwEmpty.hidden = false;
+      hwEmpty.textContent = state.submissions.length === 0
+        ? 'Домашних заданий пока нет.'
+        : 'Домашних заданий по выбранным фильтрам не найдено.';
+      return;
+    }
+
+    hwSubmissionsList.hidden = false;
+    hwEmpty.hidden = true;
+
+    filtered.forEach((sub) => {
+      const subId = String(sub.id || '');
+      const statusNorm = normalizeHwStatus(sub.status);
+      const statusCls = getHwStatusClass(statusNorm);
+      const modMeta = getModuleMetaForSubmission(sub);
+      const planLabel = formatPlanLabel(sub.participant_plan);
+      const planLower = planLabel.toLowerCase();
+      const files = Array.isArray(sub.files) ? sub.files.filter((f) => f && f.key) : [];
+      const extUrl = safeHttpUrl(sub.external_url);
+      const studentComment = String(sub.comment || '').trim();
+      const expertComment = String(sub.expert_comment || '').trim();
+      const expertVideoUrl = String(sub.expert_video_url || '').trim();
+      const pointsAwarded = Number(sub.points_awarded) || 0;
+      const isExpanded = state.expandedHwIds.has(subId);
+
+      const card = document.createElement('article');
+      card.className = 'admin-hw-card' + (statusNorm === 'На проверке' ? ' is-pending' : '');
+
+      // 1. Шапка карточки: ученик + статус и дата
+      const head = document.createElement('div');
+      head.className = 'admin-hw-card-head';
+
+      const studentBox = document.createElement('div');
+      studentBox.className = 'admin-hw-student';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'admin-hw-student-name';
+      nameEl.textContent = sub.participant_name ? String(sub.participant_name) : 'Без имени';
+      studentBox.appendChild(nameEl);
+
+      const tgUsername = cleanTelegramHandle(sub.participant_telegram);
+      if (tgUsername) {
+        const tgLink = document.createElement('a');
+        tgLink.className = 'admin-tg-link';
+        tgLink.href = 'https://t.me/' + encodeURIComponent(tgUsername);
+        tgLink.target = '_blank';
+        tgLink.rel = 'noopener noreferrer';
+        tgLink.textContent = '@' + tgUsername;
+        studentBox.appendChild(tgLink);
+      } else if (sub.participant_telegram) {
+        const tgText = document.createElement('span');
+        tgText.className = 'admin-lead-date';
+        tgText.textContent = String(sub.participant_telegram);
+        studentBox.appendChild(tgText);
+      }
+
+      const planBadge = document.createElement('span');
+      planBadge.className = 'admin-hw-plan-pill'
+        + (planLower.includes('инженер') ? ' is-engineer' : (planLower.includes('сетап') ? ' is-setups' : ''));
+      planBadge.textContent = planLabel;
+      studentBox.appendChild(planBadge);
+
+      const metaRight = document.createElement('div');
+      metaRight.className = 'admin-hw-meta-right';
+
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'admin-hw-status-badge ' + statusCls;
+      statusBadge.textContent = statusNorm;
+      metaRight.appendChild(statusBadge);
+
+      const dateEl = document.createElement('span');
+      dateEl.className = 'admin-hw-date';
+      dateEl.textContent = sub.updated_at ? `${formatDate(sub.updated_at)} МСК` : '-';
+      metaRight.appendChild(dateEl);
+
+      head.appendChild(studentBox);
+      head.appendChild(metaRight);
+      card.appendChild(head);
+
+      // 2. Модуль и баллы
+      const modRow = document.createElement('div');
+      modRow.className = 'admin-hw-module-row';
+
+      if (modMeta.badgeText) {
+        const modBadge = document.createElement('span');
+        modBadge.className = 'admin-block-badge';
+        modBadge.textContent = modMeta.badgeText;
+        modRow.appendChild(modBadge);
+      }
+
+      const modTitle = document.createElement('span');
+      modTitle.className = 'admin-hw-module-title';
+      modTitle.textContent = modMeta.title;
+      modRow.appendChild(modTitle);
+
+      if (pointsAwarded > 0) {
+        const ptsBadge = document.createElement('span');
+        ptsBadge.className = 'admin-hw-points-badge';
+        ptsBadge.textContent = `+${pointsAwarded} очк.`;
+        modRow.appendChild(ptsBadge);
+      }
+
+      card.appendChild(modRow);
+
+      // 3. Контент отправки (комментарий, ссылка, файлы)
+      if (studentComment || extUrl || files.length > 0) {
+        const contentBox = document.createElement('div');
+        contentBox.className = 'admin-hw-content';
+
+        if (studentComment) {
+          const commentBox = document.createElement('div');
+          commentBox.className = 'admin-hw-comment-box';
+          const commentLabel = document.createElement('span');
+          commentLabel.className = 'admin-hw-comment-label';
+          commentLabel.textContent = 'Комментарий ученика';
+          commentBox.appendChild(commentLabel);
+          commentBox.appendChild(document.createTextNode(studentComment));
+          contentBox.appendChild(commentBox);
+        }
+
+        if (extUrl) {
+          const linkRow = document.createElement('div');
+          linkRow.className = 'admin-hw-ext-link-row';
+          const linkPrefix = document.createElement('strong');
+          linkPrefix.textContent = 'Внешняя ссылка:';
+          const linkEl = document.createElement('a');
+          linkEl.className = 'admin-resource-link';
+          linkEl.href = extUrl;
+          linkEl.target = '_blank';
+          linkEl.rel = 'noopener noreferrer';
+          linkEl.textContent = String(sub.external_url || extUrl);
+          linkRow.appendChild(linkPrefix);
+          linkRow.appendChild(linkEl);
+          contentBox.appendChild(linkRow);
+        }
+
+        if (files.length > 0) {
+          const filesWrap = document.createElement('div');
+          filesWrap.className = 'admin-hw-files';
+
+          files.forEach((file) => {
+            const fileRow = document.createElement('div');
+            fileRow.className = 'admin-hw-file-row';
+
+            const fileInfo = document.createElement('div');
+            fileInfo.className = 'admin-hw-file-info';
+
+            const fileName = document.createElement('span');
+            fileName.className = 'admin-hw-file-name';
+            fileName.textContent = String(file.name || file.key.split('/').pop() || 'Файл');
+            fileInfo.appendChild(fileName);
+
+            if (Number(file.size) > 0) {
+              const fileSize = document.createElement('span');
+              fileSize.className = 'admin-hw-file-size';
+              fileSize.textContent = formatFileSize(file.size);
+              fileInfo.appendChild(fileSize);
+            }
+
+            const dlBtn = document.createElement('button');
+            dlBtn.type = 'button';
+            dlBtn.className = 'btn btn-ghost admin-mini-btn';
+            dlBtn.textContent = 'Скачать';
+            dlBtn.addEventListener('click', () => {
+              downloadHwFile(String(file.key), String(file.name || ''), dlBtn);
+            });
+
+            fileRow.appendChild(fileInfo);
+            fileRow.appendChild(dlBtn);
+            filesWrap.appendChild(fileRow);
+          });
+
+          contentBox.appendChild(filesWrap);
+        }
+
+        card.appendChild(contentBox);
+      }
+
+      // Превью уже сохраненного разбора (когда форма свернута)
+      if (!isExpanded && (expertComment || expertVideoUrl)) {
+        const preview = document.createElement('div');
+        preview.className = 'admin-hw-review-preview';
+        if (expertComment) {
+          const previewText = document.createElement('div');
+          const lbl = document.createElement('strong');
+          lbl.textContent = 'Разбор тренера: ';
+          previewText.appendChild(lbl);
+          previewText.appendChild(document.createTextNode(expertComment));
+          preview.appendChild(previewText);
+        }
+        const safeVideo = safeHttpUrl(expertVideoUrl);
+        if (safeVideo) {
+          const videoRow = document.createElement('div');
+          const lbl = document.createElement('strong');
+          lbl.textContent = 'Видеоразбор: ';
+          const a = document.createElement('a');
+          a.className = 'admin-resource-link';
+          a.href = safeVideo;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = expertVideoUrl;
+          videoRow.appendChild(lbl);
+          videoRow.appendChild(a);
+          preview.appendChild(videoRow);
+        }
+        card.appendChild(preview);
+      }
+
+      // 4. Кнопка раскрытия формы проверки
+      const footer = document.createElement('div');
+      footer.className = 'admin-hw-card-footer';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = isExpanded
+        ? 'btn btn-ghost admin-mini-btn'
+        : 'btn btn-ghost admin-mini-btn admin-access-btn';
+      toggleBtn.textContent = isExpanded
+        ? 'Скрыть форму проверки'
+        : (statusNorm === 'На проверке' ? 'Проверить ДЗ' : 'Редактировать разбор');
+      toggleBtn.setAttribute('aria-expanded', String(isExpanded));
+
+      footer.appendChild(toggleBtn);
+      card.appendChild(footer);
+
+      // 5. Раскрывающаяся форма проверки
+      const reviewForm = document.createElement('form');
+      reviewForm.className = 'admin-hw-review-form';
+      reviewForm.noValidate = true;
+      reviewForm.hidden = !isExpanded;
+
+      const grid = document.createElement('div');
+      grid.className = 'admin-hw-review-grid';
+
+      // Статус
+      const statusField = document.createElement('div');
+      statusField.className = 'admin-field';
+      const statusLbl = document.createElement('label');
+      statusLbl.className = 'admin-field-label';
+      statusLbl.textContent = 'Статус проверки';
+      const statusSel = document.createElement('select');
+      statusSel.className = 'input admin-input-compact admin-select-input';
+      HW_EDITABLE_STATUSES.forEach((stItem) => {
+        const opt = document.createElement('option');
+        opt.value = stItem.value;
+        opt.textContent = stItem.label;
+        if (stItem.value === statusNorm) opt.selected = true;
+        statusSel.appendChild(opt);
+      });
+      statusField.appendChild(statusLbl);
+      statusField.appendChild(statusSel);
+
+      // Баллы
+      const pointsField = document.createElement('div');
+      pointsField.className = 'admin-field';
+      const pointsLbl = document.createElement('label');
+      pointsLbl.className = 'admin-field-label';
+      pointsLbl.textContent = 'Очки в лидерборд';
+      const pointsInput = document.createElement('input');
+      pointsInput.type = 'number';
+      pointsInput.className = 'input admin-input-compact';
+      pointsInput.min = '0';
+      pointsInput.step = '1';
+      pointsInput.value = String(Math.max(0, Math.floor(pointsAwarded)));
+      pointsField.appendChild(pointsLbl);
+      pointsField.appendChild(pointsInput);
+
+      grid.appendChild(statusField);
+      grid.appendChild(pointsField);
+      reviewForm.appendChild(grid);
+
+      // Ссылка на видеоразбор
+      const videoField = document.createElement('div');
+      videoField.className = 'admin-field';
+      const videoLbl = document.createElement('label');
+      videoLbl.className = 'admin-field-label';
+      videoLbl.textContent = 'Ссылка на видеоразбор (YouTube или внешняя)';
+      const videoInput = document.createElement('input');
+      videoInput.type = 'url';
+      videoInput.className = 'input admin-input-compact';
+      videoInput.placeholder = 'https://www.youtube.com/watch?v=...';
+      videoInput.value = expertVideoUrl;
+      videoInput.autocomplete = 'off';
+      videoInput.spellcheck = false;
+      videoField.appendChild(videoLbl);
+      videoField.appendChild(videoInput);
+      reviewForm.appendChild(videoField);
+
+      // Комментарий тренера
+      const commentField = document.createElement('div');
+      commentField.className = 'admin-field';
+      const commentLbl = document.createElement('label');
+      commentLbl.className = 'admin-field-label';
+      commentLbl.textContent = 'Тренерский разбор';
+      const commentArea = document.createElement('textarea');
+      commentArea.className = 'input admin-textarea';
+      commentArea.rows = 3;
+      commentArea.placeholder = 'Напишите разбор ошибок, точки торможения, рекомендации...';
+      commentArea.value = expertComment;
+      commentField.appendChild(commentLbl);
+      commentField.appendChild(commentArea);
+      reviewForm.appendChild(commentField);
+
+      // Кнопка сохранения
+      const actionsRow = document.createElement('div');
+      actionsRow.className = 'admin-hw-review-actions';
+
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'submit';
+      submitBtn.className = 'btn admin-save-btn';
+      submitBtn.textContent = 'Сохранить проверку';
+      actionsRow.appendChild(submitBtn);
+      reviewForm.appendChild(actionsRow);
+
+      toggleBtn.addEventListener('click', () => {
+        if (state.expandedHwIds.has(subId)) {
+          state.expandedHwIds.delete(subId);
+        } else {
+          state.expandedHwIds.add(subId);
+        }
+        renderHomeworksList();
+      });
+
+      reviewForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!subId) return;
+
+        const nextStatus = statusSel.value;
+        const rawPoints = pointsInput.value.trim();
+        const parsedPoints = rawPoints === '' ? 0 : Number(rawPoints);
+        if (!Number.isInteger(parsedPoints) || parsedPoints < 0) {
+          showToast('Очки должны быть целым числом ≥ 0', 'error');
+          pointsInput.focus();
+          return;
+        }
+
+        const nextComment = commentArea.value.trim();
+        const nextVideoUrl = videoInput.value.trim();
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Сохранение...';
+
+        try {
+          await apiPost('admin_review_submission', {
+            submission_id: subId,
+            status: nextStatus,
+            expert_comment: nextComment,
+            expert_video_url: nextVideoUrl,
+            points_awarded: parsedPoints
+          });
+
+          state.expandedHwIds.delete(subId);
+          showToast('Проверка сохранена', 'success');
+          await Promise.allSettled([
+            loadSubmissions(state.adminKey, { silent: true }),
+            loadLeaderboard(state.adminKey, { silent: true })
+          ]);
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось сохранить проверку', 'error');
+          }
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Сохранить проверку';
+        }
+      });
+
+      card.appendChild(reviewForm);
+      hwSubmissionsList.appendChild(card);
+    });
+  }
+
+  // Вкладка «Лидерборд»
+  function renderLeaderboardParticipantsDatalist() {
+    if (!leaderboardParticipantsList) return;
+    leaderboardParticipantsList.textContent = '';
+
+    const seen = new Set();
+    state.participants.forEach((p) => {
+      const name = String((p && p.name) || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      const opt = document.createElement('option');
+      opt.value = name;
+      leaderboardParticipantsList.appendChild(opt);
+    });
+  }
+
+  function resetLeaderboardForm() {
+    if (!leaderboardForm) return;
+    leaderboardForm.reset();
+    if (leaderboardOriginalNameInput) leaderboardOriginalNameInput.value = '';
+    if (leaderboardPointsInput) leaderboardPointsInput.value = '0';
+    if (leaderboardFormTitle) leaderboardFormTitle.textContent = 'ДОБАВИТЬ ПИЛОТА В ЛИДЕРБОРД';
+    if (leaderboardSubmitLabel) leaderboardSubmitLabel.textContent = 'Сохранить';
+  }
+
+  function fillLeaderboardFormForEdit(item) {
+    if (!leaderboardForm || !item) return;
+    if (leaderboardOriginalNameInput) leaderboardOriginalNameInput.value = item.name || '';
+    if (leaderboardNameInput) leaderboardNameInput.value = item.name || '';
+    if (leaderboardPointsInput) leaderboardPointsInput.value = String(Number(item.points) || 0);
+    if (leaderboardFormTitle) leaderboardFormTitle.textContent = 'РЕДАКТИРОВАНИЕ ЗАПИСИ';
+    if (leaderboardSubmitLabel) leaderboardSubmitLabel.textContent = 'Сохранить изменения';
+    leaderboardForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (leaderboardPointsInput) {
+      leaderboardPointsInput.focus();
+      leaderboardPointsInput.select();
+    }
+  }
+
+  function resolveParticipantMetaForLeaderboard(item) {
+    const rawName = String((item && item.name) || '').trim().toLowerCase();
+    const matched = rawName
+      ? state.participants.find((p) => p && String(p.name || '').trim().toLowerCase() === rawName)
+      : null;
+
+    return {
+      telegram: (item && item.participant_telegram) || (matched && matched.telegram) || '',
+      plan: (item && item.participant_plan) || (matched && matched.plan) || '',
+      linked: Boolean((item && item.participant_id) || matched)
+    };
+  }
+
+  function getSortedLeaderboard() {
+    const sorted = state.leaderboard
+      .filter((item) => item && String(item.name || '').trim() !== '')
+      .slice()
+      .sort((a, b) => {
+        const ptsDiff = (Number(b.points) || 0) - (Number(a.points) || 0);
+        if (ptsDiff !== 0) return ptsDiff;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'ru', { sensitivity: 'base' });
+      });
+
+    return sorted.map((item, idx) => Object.assign({}, item, { rank: idx + 1 }));
+  }
+
+  async function loadLeaderboard(key, options) {
+    const opts = options || {};
+    const authKey = key || state.adminKey;
+    if (!authKey) return;
+
+    try {
+      const data = await apiPost('admin_leaderboard_list', {}, authKey);
+      if (Array.isArray(data.items)) {
+        state.leaderboard = data.items;
+      }
+      renderKpisAndCounts();
+      renderLeaderboardTable();
+    } catch (err) {
+      if (!handleAuthError(err) && !opts.silent) {
+        showToast(err.message || 'Не удалось загрузить лидерборд', 'error');
+      }
+    }
+  }
+
+  async function adjustLeaderboardPoints(item, delta, disableButtons) {
+    if (!item || !item.name) return;
+    const btns = Array.isArray(disableButtons) ? disableButtons : [];
+    btns.forEach((b) => { if (b) b.disabled = true; });
+
+    try {
+      const res = await apiPost('admin_save_leaderboard', {
+        name: item.name,
+        delta
+      });
+      const updatedPoints = res && res.item && Number.isFinite(Number(res.item.points))
+        ? Number(res.item.points)
+        : (Number(item.points) || 0) + delta;
+
+      const idx = state.leaderboard.findIndex((row) => row && row.name === item.name);
+      if (idx >= 0) {
+        state.leaderboard[idx] = Object.assign({}, state.leaderboard[idx], { points: updatedPoints });
+      } else {
+        state.leaderboard.push({ name: item.name, points: updatedPoints });
+      }
+
+      if (leaderboardOriginalNameInput && leaderboardOriginalNameInput.value === item.name && leaderboardPointsInput) {
+        leaderboardPointsInput.value = String(updatedPoints);
+      }
+
+      renderKpisAndCounts();
+      renderLeaderboardTable();
+      const sign = delta > 0 ? `+${delta}` : String(delta);
+      showToast(`${item.name}: ${sign} (${updatedPoints} очк.)`, 'success');
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        showToast(err.message || 'Не удалось изменить очки', 'error');
+      }
+    } finally {
+      btns.forEach((b) => { if (b) b.disabled = false; });
+    }
+  }
+
+  function renderLeaderboardTable() {
+    if (!leaderboardTableBody) return;
+    leaderboardTableBody.textContent = '';
+
+    const ranked = getSortedLeaderboard();
+    const hasSearch = ranked.length > 5 || state.leaderboardSearchQuery.trim() !== '';
+    if (leaderboardSearchBar) {
+      leaderboardSearchBar.hidden = !hasSearch;
+    }
+
+    const query = state.leaderboardSearchQuery.trim().toLowerCase();
+    const filtered = query
+      ? ranked.filter((item) => {
+          const meta = resolveParticipantMetaForLeaderboard(item);
+          const haystack = [item.name, meta.telegram]
+            .map((v) => String(v || '').toLowerCase())
+            .join(' ');
+          return haystack.includes(query);
+        })
+      : ranked;
+
+    if (filtered.length === 0) {
+      if (leaderboardTableWrap) leaderboardTableWrap.hidden = true;
+      if (leaderboardEmpty) {
+        leaderboardEmpty.hidden = false;
+        leaderboardEmpty.textContent = ranked.length === 0
+          ? 'В лидерборде пока нет записей. Добавьте пилота в форме выше или начислите баллы при проверке ДЗ.'
+          : 'Пилотов по вашему запросу не найдено.';
+      }
+      return;
+    }
+
+    if (leaderboardTableWrap) leaderboardTableWrap.hidden = false;
+    if (leaderboardEmpty) leaderboardEmpty.hidden = true;
+
+    filtered.forEach((item) => {
+      const tr = document.createElement('tr');
+      const meta = resolveParticipantMetaForLeaderboard(item);
+
+      // 1. Место
+      const tdRank = createCell('Место');
+      const rankBadge = document.createElement('span');
+      const topCls = item.rank === 1 ? ' is-top-1' : (item.rank === 2 ? ' is-top-2' : (item.rank === 3 ? ' is-top-3' : ''));
+      rankBadge.className = 'admin-lb-rank' + topCls;
+      rankBadge.textContent = String(item.rank);
+      tdRank.appendChild(rankBadge);
+
+      // 2. Пилот + инфо участника
+      const tdPilot = createCell('Пилот');
+      const pilotBox = document.createElement('div');
+      pilotBox.className = 'admin-lb-pilot-cell';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'admin-client-name';
+      nameSpan.textContent = item.name;
+      pilotBox.appendChild(nameSpan);
+
+      if (meta.telegram || meta.plan) {
+        const metaRow = document.createElement('div');
+        metaRow.className = 'admin-lb-pilot-meta';
+
+        const tgUsername = cleanTelegramHandle(meta.telegram);
+        if (tgUsername) {
+          const tgLink = document.createElement('a');
+          tgLink.className = 'admin-tg-link';
+          tgLink.href = 'https://t.me/' + encodeURIComponent(tgUsername);
+          tgLink.target = '_blank';
+          tgLink.rel = 'noopener noreferrer';
+          tgLink.textContent = '@' + tgUsername;
+          metaRow.appendChild(tgLink);
+        } else if (meta.telegram) {
+          const tgText = document.createElement('span');
+          tgText.className = 'admin-lead-date';
+          tgText.textContent = String(meta.telegram);
+          metaRow.appendChild(tgText);
+        }
+
+        if (meta.plan) {
+          const planLabel = formatPlanLabel(meta.plan);
+          const planLower = planLabel.toLowerCase();
+          const planBadge = document.createElement('span');
+          planBadge.className = 'admin-hw-plan-pill'
+            + (planLower.includes('инженер') ? ' is-engineer' : (planLower.includes('сетап') ? ' is-setups' : ''));
+          planBadge.textContent = planLabel;
+          metaRow.appendChild(planBadge);
+        }
+
+        pilotBox.appendChild(metaRow);
+      }
+      tdPilot.appendChild(pilotBox);
+
+      // 3. Очки + быстрые -1 / +1
+      const tdPoints = createCell('Очки');
+      const pointsCell = document.createElement('div');
+      pointsCell.className = 'admin-lb-points-cell';
+
+      const pointsVal = document.createElement('span');
+      pointsVal.className = 'admin-lb-points-val';
+      pointsVal.textContent = String(Number(item.points) || 0);
+
+      const stepGroup = document.createElement('div');
+      stepGroup.className = 'admin-lb-step-group';
+
+      const minusBtn = document.createElement('button');
+      minusBtn.type = 'button';
+      minusBtn.className = 'admin-lb-step-btn';
+      minusBtn.textContent = '-1';
+      minusBtn.title = 'Уменьшить на 1 очко';
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'admin-lb-step-btn';
+      plusBtn.textContent = '+1';
+      plusBtn.title = 'Прибавить 1 очко';
+
+      minusBtn.addEventListener('click', () => adjustLeaderboardPoints(item, -1, [minusBtn, plusBtn]));
+      plusBtn.addEventListener('click', () => adjustLeaderboardPoints(item, 1, [minusBtn, plusBtn]));
+
+      stepGroup.appendChild(minusBtn);
+      stepGroup.appendChild(plusBtn);
+      pointsCell.appendChild(pointsVal);
+      pointsCell.appendChild(stepGroup);
+      tdPoints.appendChild(pointsCell);
+
+      // 4. Управление
+      const tdActions = createCell('Управление');
+      const actionsBox = document.createElement('div');
+      actionsBox.className = 'admin-promo-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-ghost admin-mini-btn';
+      editBtn.textContent = 'Редактировать';
+      editBtn.addEventListener('click', () => fillLeaderboardFormForEdit(item));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-ghost admin-mini-btn is-danger';
+      deleteBtn.textContent = 'Удалить';
+      deleteBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Удалить "${item.name}" из лидерборда?`)) return;
+
+        deleteBtn.disabled = true;
+        try {
+          await apiPost('admin_delete_leaderboard', { name: item.name });
+          state.leaderboard = state.leaderboard.filter((row) => row && row.name !== item.name);
+          if (leaderboardOriginalNameInput && leaderboardOriginalNameInput.value === item.name) {
+            resetLeaderboardForm();
+          }
+          renderKpisAndCounts();
+          renderLeaderboardTable();
+          showToast('Запись удалена из лидерборда', 'success');
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            showToast(err.message || 'Не удалось удалить запись', 'error');
+          }
+        } finally {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      actionsBox.appendChild(editBtn);
+      actionsBox.appendChild(deleteBtn);
+      tdActions.appendChild(actionsBox);
+
+      tr.appendChild(tdRank);
+      tr.appendChild(tdPilot);
+      tr.appendChild(tdPoints);
+      tr.appendChild(tdActions);
+      leaderboardTableBody.appendChild(tr);
     });
   }
 
@@ -2324,8 +3412,13 @@
     renderPromosTable();
     renderPartnersTable();
     renderParticipantsTable();
+    renderHwModuleDropdown();
+    renderHwStatusPills();
+    renderHomeworksList();
     renderModulesTable();
     renderMaterialsTable();
+    renderLeaderboardParticipantsDatalist();
+    renderLeaderboardTable();
   }
 
   // Загрузка данных
@@ -2355,10 +3448,12 @@
         : (Array.isArray(data.partners) ? data.partners : []);
 
       // Подгружаем данные новых вкладок параллельно
-      const [participantsRes, modulesRes, materialsRes] = await Promise.allSettled([
+      const [participantsRes, modulesRes, materialsRes, submissionsRes, leaderboardRes] = await Promise.allSettled([
         apiPost('admin_participants_list', {}, key),
         apiPost('admin_modules_list', {}, key),
-        apiPost('admin_materials_list', {}, key)
+        apiPost('admin_materials_list', {}, key),
+        apiPost('admin_submissions_list', {}, key),
+        apiPost('admin_leaderboard_list', {}, key)
       ]);
 
       if (participantsRes.status === 'fulfilled' && Array.isArray(participantsRes.value.participants)) {
@@ -2369,6 +3464,16 @@
       }
       if (materialsRes.status === 'fulfilled' && Array.isArray(materialsRes.value.materials)) {
         state.materials = materialsRes.value.materials;
+      }
+      if (submissionsRes.status === 'fulfilled' && Array.isArray(submissionsRes.value.submissions)) {
+        state.submissions = submissionsRes.value.submissions;
+        state.hwError = '';
+      } else if (submissionsRes.status === 'rejected') {
+        state.hwError = (submissionsRes.reason && submissionsRes.reason.message)
+          || 'Не удалось загрузить домашние задания';
+      }
+      if (leaderboardRes.status === 'fulfilled' && Array.isArray(leaderboardRes.value.items)) {
+        state.leaderboard = leaderboardRes.value.items;
       }
 
       renderAll();
@@ -2405,12 +3510,25 @@
     state.promos = [];
     state.partnerRequests = [];
     state.participants = [];
+    state.submissions = [];
+    state.hwStatusFilter = 'all';
+    state.hwModuleFilter = 'all';
+    state.hwSearchQuery = '';
+    state.hwLoading = false;
+    state.hwError = '';
+    state.expandedHwIds.clear();
+    if (hwSearchInput) hwSearchInput.value = '';
+    if (hwModuleFilter) hwModuleFilter.value = 'all';
     state.modules = [];
     state.materials = [];
+    state.leaderboard = [];
+    state.leaderboardSearchQuery = '';
+    if (leaderboardSearchInput) leaderboardSearchInput.value = '';
     state.editingModuleAssetsJson = '[]';
     state.pendingFiles.clear();
     resetModuleForm();
     resetMaterialForm();
+    resetLeaderboardForm();
     if (adminKeyInput) adminKeyInput.value = '';
     showView('login');
     if (errorMessage) {
@@ -2420,8 +3538,58 @@
     }
   }
 
-  // Переключение вкладок
+  // Переключение режимов и вкладок
+  function loadStoredMode() {
+    try {
+      const saved = String(localStorage.getItem(MODE_STORAGE_KEY) || '').trim();
+      if (saved === 'lms' || saved === 'business') return saved;
+    } catch (e) {}
+    return 'business';
+  }
+
+  function saveStoredMode(mode) {
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, mode);
+    } catch (e) {}
+  }
+
+  function switchMode(modeName, options) {
+    const opts = options || {};
+    const nextMode = modeName === 'lms' ? 'lms' : 'business';
+    state.activeMode = nextMode;
+    if (!opts.skipPersist) {
+      saveStoredMode(nextMode);
+    }
+
+    modeButtons.forEach((btn) => {
+      const isActive = btn.dataset.mode === nextMode;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    });
+
+    if (businessKpiGrid) {
+      businessKpiGrid.hidden = nextMode !== 'business';
+    }
+    if (lmsSummaryBar) {
+      lmsSummaryBar.hidden = nextMode !== 'lms';
+    }
+
+    tabButtons.forEach((btn) => {
+      btn.hidden = btn.dataset.mode !== nextMode;
+    });
+
+    const allowedTabs = MODE_TABS[nextMode] || MODE_TABS.business;
+    if (!allowedTabs.includes(state.activeTab)) {
+      switchTab(allowedTabs[0]);
+    }
+  }
+
   function switchTab(tabName) {
+    const ownerMode = MODE_TABS.lms.includes(tabName) ? 'lms' : 'business';
+    if (state.activeMode !== ownerMode) {
+      state.activeTab = tabName;
+      switchMode(ownerMode);
+    }
     state.activeTab = tabName;
     tabButtons.forEach((btn) => {
       const isActive = btn.dataset.tab === tabName;
@@ -2457,6 +3625,14 @@
     logout('');
   });
 
+  modeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.mode) {
+        switchMode(btn.dataset.mode);
+      }
+    });
+  });
+
   tabButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.tab) {
@@ -2474,6 +3650,36 @@
     coachingSearchInput.addEventListener('input', () => {
       state.coachingSearchQuery = coachingSearchInput.value;
       renderCoachingTable();
+    });
+  }
+
+  if (hwSearchInput) {
+    hwSearchInput.addEventListener('input', () => {
+      state.hwSearchQuery = hwSearchInput.value;
+      renderHomeworksList();
+    });
+  }
+
+  if (hwModuleFilter) {
+    hwModuleFilter.addEventListener('change', () => {
+      state.hwModuleFilter = hwModuleFilter.value;
+      renderHomeworksList();
+    });
+  }
+
+  if (hwRefreshBtn) {
+    hwRefreshBtn.addEventListener('click', () => {
+      if (state.adminKey) {
+        loadSubmissions(state.adminKey, { isRefresh: true });
+      }
+    });
+  }
+
+  if (hwRetryBtn) {
+    hwRetryBtn.addEventListener('click', () => {
+      if (state.adminKey) {
+        loadSubmissions(state.adminKey, { isRefresh: false });
+      }
     });
   }
 
@@ -2680,6 +3886,7 @@
         resetModuleForm();
         renderKpisAndCounts();
         renderModulesTable();
+        renderHwModuleDropdown();
         showToast(existingId ? 'Модуль обновлен' : 'Модуль создан', 'success');
       } catch (err) {
         if (!handleAuthError(err)) {
@@ -2704,6 +3911,7 @@
       const description = materialDescInput.value.trim();
       const url = materialUrlInput.value.trim();
       const isActive = materialIsActiveInput.checked;
+      const allowedPlans = getSelectedMaterialPlans();
 
       if (!title) {
         showToast('Укажите название материала', 'error');
@@ -2715,13 +3923,18 @@
         materialOrderInput.focus();
         return;
       }
+      if (allowedPlans.length === 0) {
+        showToast('Выберите хотя бы один тариф для доступа к материалу', 'error');
+        return;
+      }
 
       const payload = {
         order_num: orderNum,
         title,
         description,
         url,
-        is_active: isActive
+        is_active: isActive,
+        allowed_plans: allowedPlans
       };
       if (existingId) {
         payload.id = existingId;
@@ -2751,7 +3964,89 @@
     });
   }
 
+  if (leaderboardSearchInput) {
+    leaderboardSearchInput.addEventListener('input', () => {
+      state.leaderboardSearchQuery = leaderboardSearchInput.value;
+      renderLeaderboardTable();
+    });
+  }
+
+  if (leaderboardCancelBtn) {
+    leaderboardCancelBtn.addEventListener('click', resetLeaderboardForm);
+  }
+
+  if (leaderboardForm) {
+    leaderboardForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = leaderboardNameInput.value.trim();
+      const originalName = leaderboardOriginalNameInput ? leaderboardOriginalNameInput.value.trim() : '';
+      const rawPoints = leaderboardPointsInput.value.trim();
+
+      if (!name) {
+        showToast('Укажите имя пилота', 'error');
+        leaderboardNameInput.focus();
+        return;
+      }
+
+      if (rawPoints === '' || !/^[+-]?\d+$/.test(rawPoints)) {
+        showToast('Очки должны быть целым числом', 'error');
+        leaderboardPointsInput.focus();
+        return;
+      }
+      const points = Number(rawPoints);
+      if (!Number.isSafeInteger(points)) {
+        showToast('Некорректное значение очков', 'error');
+        leaderboardPointsInput.focus();
+        return;
+      }
+
+      const payload = { name, points };
+      if (originalName) {
+        payload.original_name = originalName;
+      }
+
+      leaderboardSubmitBtn.disabled = true;
+      try {
+        const res = await apiPost('admin_save_leaderboard', payload);
+        const savedName = (res && res.item && res.item.name) ? res.item.name : name;
+        const savedPoints = (res && res.item && Number.isFinite(Number(res.item.points)))
+          ? Number(res.item.points)
+          : points;
+
+        if (originalName && originalName !== savedName) {
+          state.leaderboard = state.leaderboard.filter((row) => row && row.name !== originalName);
+        }
+
+        const existingIdx = state.leaderboard.findIndex((row) => row && row.name === savedName);
+        const meta = resolveParticipantMetaForLeaderboard({ name: savedName });
+        const nextRow = {
+          name: savedName,
+          points: savedPoints,
+          participant_telegram: meta.telegram,
+          participant_plan: meta.plan
+        };
+        if (existingIdx >= 0) {
+          state.leaderboard[existingIdx] = Object.assign({}, state.leaderboard[existingIdx], nextRow);
+        } else {
+          state.leaderboard.push(nextRow);
+        }
+
+        resetLeaderboardForm();
+        renderKpisAndCounts();
+        renderLeaderboardTable();
+        showToast(originalName ? 'Запись лидерборда обновлена' : 'Запись добавлена в лидерборд', 'success');
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          showToast(err.message || 'Не удалось сохранить запись лидерборда', 'error');
+        }
+      } finally {
+        leaderboardSubmitBtn.disabled = false;
+      }
+    });
+  }
+
   // Инициализация
+  switchMode(loadStoredMode(), { skipPersist: true });
   const savedKey = sessionStorage.getItem(STORAGE_KEY);
   if (savedKey && savedKey.trim()) {
     loadOverview(savedKey.trim());

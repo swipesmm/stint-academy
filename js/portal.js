@@ -44,6 +44,7 @@
   const modulesNavList = document.getElementById('modulesNavList');
   const moduleDetailHost = document.getElementById('moduleDetailHost');
 
+  const materialsAccessNote = document.getElementById('materialsAccessNote');
   const materialsEmpty = document.getElementById('materialsEmpty');
   const materialsGrid = document.getElementById('materialsGrid');
 
@@ -57,6 +58,14 @@
   /* Локальное состояние формы активного модуля */
   let keptExistingFiles = [];
   let pendingFiles = [];
+
+  /* Активные видеоплееры, водяные знаки и функции очистки */
+  let activeVideoCleanups = [];
+  let ytApiPromise = null;
+  let videoMountGeneration = 0;
+  let videoPlayerSeq = 0;
+  let videoControllers = [];
+  let activeVideoController = null;
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -219,21 +228,34 @@
 
   function saveToken(token) {
     try {
-      sessionStorage.setItem(STORAGE_KEY, token);
+      localStorage.setItem(STORAGE_KEY, token);
     } catch (e) {
-      /* sessionStorage может быть недоступен в приватном режиме */
+      /* localStorage может быть недоступен в приватном режиме */
     }
   }
 
   function loadStoredToken() {
     try {
-      return String(sessionStorage.getItem(STORAGE_KEY) || '').trim();
+      const fromLocal = String(localStorage.getItem(STORAGE_KEY) || '').trim();
+      if (fromLocal) return fromLocal;
     } catch (e) {
-      return '';
+      /* ignore */
     }
+    try {
+      const fromSession = String(sessionStorage.getItem(STORAGE_KEY) || '').trim();
+      if (fromSession) return fromSession;
+    } catch (e) {
+      /* ignore */
+    }
+    return '';
   }
 
   function clearStoredToken() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {
+      /* ignore */
+    }
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch (e) {
@@ -260,6 +282,10 @@
     activeTab = tabName === 'materials' ? 'materials' : 'program';
     const isProgram = activeTab === 'program';
 
+    if (!isProgram && videoControllers.length) {
+      videoControllers.forEach((ctrl) => ctrl.pause());
+    }
+
     tabBtnProgram.classList.toggle('is-active', isProgram);
     tabBtnProgram.setAttribute('aria-selected', String(isProgram));
     tabPanelProgram.hidden = !isProgram;
@@ -269,11 +295,27 @@
     tabPanelMaterials.hidden = isProgram;
   }
 
+  const PLAN_LABELS = {
+    base: 'Базовый',
+    setups: 'Сетапы +',
+    engineer: 'Личный инженер'
+  };
+
+  function formatPlanLabel(rawPlan) {
+    const val = String(rawPlan || '').trim();
+    if (!val) return PLAN_LABELS.base;
+    const key = val.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(PLAN_LABELS, key)) {
+      return PLAN_LABELS[key];
+    }
+    return val;
+  }
+
   function renderHeader(participant) {
     const p = participant || {};
     participantNameEl.textContent = p.name || 'Участник';
 
-    const planText = String(p.plan || 'Базовый').trim() || 'Базовый';
+    const planText = formatPlanLabel(p.plan);
     participantPlanBadge.textContent = planText;
     participantPlanBadge.classList.remove('is-setups', 'is-engineer');
 
@@ -285,8 +327,9 @@
     }
 
     const modules = Array.isArray(currentData && currentData.modules) ? currentData.modules : [];
-    const acceptedCount = modules.filter((m) => getStatusMeta(m.submission).code === 'accepted').length;
-    summaryAccepted.textContent = `${acceptedCount} / ${modules.length}`;
+    const openModules = modules.filter((m) => Boolean(m && m.is_open));
+    const acceptedCount = openModules.filter((m) => getStatusMeta(m.submission).code === 'accepted').length;
+    summaryAccepted.textContent = `${acceptedCount} / ${openModules.length}`;
     summaryPoints.textContent = String(Number(p.points) || 0);
   }
 
@@ -332,6 +375,7 @@
     const html = groups.map(([blockNum, items]) => {
       const blockLabel = blockNum > 0 ? `Блок ${blockNum}` : 'Общий блок';
       const itemsHtml = items.map((mod) => {
+        const isOpen = Boolean(mod.is_open);
         const status = getStatusMeta(mod.submission);
         const isActive = mod.id === activeModuleId;
         const modNumLabel = blockNum > 0
@@ -340,17 +384,20 @@
         const expectedBadge = mod.expected_type
           ? `<span class="portal-type-badge">${escapeHtml(mod.expected_type)}</span>`
           : '';
+        const statusBadgeHtml = isOpen
+          ? `<span class="portal-status-badge ${status.cls}">${escapeHtml(status.label)}</span>`
+          : `<span class="portal-status-badge is-locked">${ICON_LOCK}<span>Закрыт</span></span>`;
 
         return `
           <button
             type="button"
-            class="portal-module-btn${isActive ? ' is-active' : ''}"
+            class="portal-module-btn${isOpen ? '' : ' is-locked'}${isActive ? ' is-active' : ''}"
             data-module-id="${escapeHtml(mod.id)}"
             aria-current="${isActive ? 'true' : 'false'}"
           >
             <div class="portal-module-btn-top">
               <span class="portal-module-num">${escapeHtml(modNumLabel)}</span>
-              <span class="portal-status-badge ${status.cls}">${escapeHtml(status.label)}</span>
+              ${statusBadgeHtml}
             </div>
             <div class="portal-module-btn-title">${escapeHtml(mod.title || 'Без названия')}</div>
             ${expectedBadge ? `<div class="portal-module-btn-meta">${expectedBadge}</div>` : ''}
@@ -385,18 +432,677 @@
     pendingFiles = [];
   }
 
+  function buildWatermarkText(participant) {
+    const p = participant || {};
+    const name = String(p.name || '').trim();
+    const rawTg = String(p.telegram || '').trim();
+    let secondPart = '';
+    if (rawTg) {
+      secondPart = /^(@|https?:\/\/)/i.test(rawTg) ? rawTg : `@${rawTg}`;
+    } else {
+      const shortId = String(p.short_id || p.id || '').trim().slice(0, 8);
+      if (shortId) {
+        secondPart = `ID: ${shortId}`;
+      }
+    }
+    if (name && secondPart) return `${name} • ${secondPart}`;
+    return name || secondPart || 'STINT ACADEMY';
+  }
+
+  const ICON_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+  const ICON_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+  const ICON_VOL_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  const ICON_VOL_MUTE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  const ICON_FS_ENTER = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+  const ICON_FS_EXIT = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+  const ICON_LOCK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  const ICON_LOCK_LG = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
+  function formatVideoTime(rawSeconds) {
+    const total = Number(rawSeconds);
+    if (!Number.isFinite(total) || total < 0) return '00:00';
+    const sec = Math.floor(total);
+    const hrs = Math.floor(sec / 3600);
+    const mins = Math.floor((sec % 3600) / 60);
+    const rem = sec % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(rem).padStart(2, '0');
+    if (hrs > 0) {
+      return `${hrs}:${mm}:${ss}`;
+    }
+    return `${mm}:${ss}`;
+  }
+
+  function loadYouTubeIframeApi() {
+    if (window.YT && typeof window.YT.Player === 'function') {
+      return Promise.resolve(window.YT);
+    }
+    if (ytApiPromise) {
+      return ytApiPromise;
+    }
+
+    ytApiPromise = new Promise((resolve) => {
+      const prevCallback = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (typeof prevCallback === 'function') {
+          try {
+            prevCallback();
+          } catch (e) {
+            /* ignore */
+          }
+        }
+        resolve(window.YT);
+      };
+
+      const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+      if (!existing) {
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        tag.async = true;
+        document.head.appendChild(tag);
+      }
+    });
+
+    return ytApiPromise;
+  }
+
+  function cleanupActiveVideos() {
+    videoMountGeneration += 1;
+    videoControllers = [];
+    activeVideoController = null;
+
+    while (activeVideoCleanups.length > 0) {
+      const fn = activeVideoCleanups.pop();
+      try {
+        fn();
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+
+  function mountLockedVideoPlayers(rootEl, participant) {
+    cleanupActiveVideos();
+    if (!rootEl) return;
+
+    const wrappers = Array.from(rootEl.querySelectorAll('.portal-video-wrap[data-yt-id]'));
+    if (!wrappers.length) return;
+
+    const mountGen = videoMountGeneration;
+    const watermarkText = buildWatermarkText(participant);
+
+    wrappers.forEach((wrapper) => {
+      const videoId = String(wrapper.getAttribute('data-yt-id') || '').trim();
+      const videoTitle = String(wrapper.getAttribute('data-yt-title') || 'Видеоурок').trim();
+      const stage = wrapper.querySelector('.portal-video-stage');
+      const hostEl = wrapper.querySelector('.portal-video-iframe-host');
+      const overlayEl = wrapper.querySelector('.portal-video-overlay');
+      const playBtn = wrapper.querySelector('.js-vc-play');
+      const seekEl = wrapper.querySelector('.js-vc-seek');
+      const timeEl = wrapper.querySelector('.js-vc-time');
+      const muteBtn = wrapper.querySelector('.js-vc-mute');
+      const volumeEl = wrapper.querySelector('.js-vc-volume');
+      const speedEl = wrapper.querySelector('.js-vc-speed');
+      const fsBtn = wrapper.querySelector('.js-vc-fs');
+
+      if (!videoId || !stage || !hostEl) return;
+
+      let destroyed = false;
+      let player = null;
+      let isReady = false;
+      let isPlaying = false;
+      let isSeeking = false;
+      let pendingPlay = false;
+      let lastVolume = 100;
+      let durationSec = 0;
+      let pollInterval = null;
+      let clickTimer = null;
+
+      /* --- Динамический водяной знак внутри .portal-video-stage --- */
+      let currentTop = 0;
+      let currentLeft = 0;
+      let wmTimerId = null;
+      let isRestoringWm = false;
+
+      function pickRandomPos() {
+        currentTop = Math.round((10 + Math.random() * 72) * 10) / 10;   // 10% - 82%
+        currentLeft = Math.round((8 + Math.random() * 57) * 10) / 10;   // 8% - 65%
+      }
+
+      function createWatermarkEl() {
+        const el = document.createElement('div');
+        el.className = 'portal-video-watermark';
+        el.setAttribute('aria-hidden', 'true');
+        el.textContent = watermarkText;
+        el.style.top = `${currentTop}%`;
+        el.style.left = `${currentLeft}%`;
+        return el;
+      }
+
+      pickRandomPos();
+      let wmEl = createWatermarkEl();
+      stage.appendChild(wmEl);
+
+      function enforceWatermarkIntegrity() {
+        if (destroyed || isRestoringWm) return;
+        isRestoringWm = true;
+        try {
+          if (!stage.contains(wmEl)) {
+            wmEl = createWatermarkEl();
+            stage.appendChild(wmEl);
+          } else {
+            if (wmEl.className !== 'portal-video-watermark') {
+              wmEl.className = 'portal-video-watermark';
+            }
+            if (wmEl.hidden) {
+              wmEl.hidden = false;
+            }
+            if (wmEl.textContent !== watermarkText) {
+              wmEl.textContent = watermarkText;
+            }
+            const desiredCss = `top: ${currentTop}%; left: ${currentLeft}%;`;
+            if (wmEl.getAttribute('style') !== desiredCss) {
+              wmEl.setAttribute('style', desiredCss);
+            }
+          }
+        } finally {
+          isRestoringWm = false;
+        }
+      }
+
+      function scheduleNextMove() {
+        const delayMs = 12000 + Math.floor(Math.random() * 6001); // 12–18 секунд
+        wmTimerId = window.setTimeout(() => {
+          if (destroyed) return;
+          pickRandomPos();
+          isRestoringWm = true;
+          try {
+            if (!stage.contains(wmEl)) {
+              wmEl = createWatermarkEl();
+              stage.appendChild(wmEl);
+            } else {
+              wmEl.setAttribute('style', `top: ${currentTop}%; left: ${currentLeft}%;`);
+            }
+          } finally {
+            isRestoringWm = false;
+          }
+          scheduleNextMove();
+        }, delayMs);
+      }
+
+      scheduleNextMove();
+
+      let wmObserver = null;
+      if (typeof MutationObserver === 'function') {
+        wmObserver = new MutationObserver(() => {
+          enforceWatermarkIntegrity();
+        });
+        wmObserver.observe(stage, {
+          childList: true,
+          attributes: true,
+          subtree: true,
+          attributeFilter: ['style', 'class', 'hidden']
+        });
+      }
+
+      /* --- Вспомогательные функции UI плеера --- */
+      function setPlayUi(playing) {
+        isPlaying = playing;
+        if (playBtn) {
+          playBtn.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+          playBtn.setAttribute('aria-label', playing ? 'Пауза' : 'Воспроизвести');
+          playBtn.title = playing ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)';
+        }
+      }
+
+      function setOverlayVisible(visible) {
+        wrapper.classList.toggle('is-paused', visible);
+      }
+
+      function syncVolumeUi(muted, volumeVal) {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(volumeVal) || 0)));
+        const effectiveMuted = Boolean(muted) || clamped === 0;
+        if (muteBtn) {
+          muteBtn.innerHTML = effectiveMuted ? ICON_VOL_MUTE : ICON_VOL_ON;
+          muteBtn.setAttribute('aria-label', effectiveMuted ? 'Включить звук' : 'Выключить звук');
+          muteBtn.title = effectiveMuted ? 'Включить звук' : 'Выключить звук';
+        }
+        if (volumeEl) {
+          const displayVol = effectiveMuted ? 0 : clamped;
+          volumeEl.value = String(displayVol);
+          volumeEl.style.setProperty('--vol-pct', `${displayVol}%`);
+        }
+      }
+
+      function syncTimelineUi(currentSec, totalSec) {
+        const safeTotal = Number.isFinite(totalSec) && totalSec > 0 ? totalSec : 0;
+        const safeCurrent = Number.isFinite(currentSec) && currentSec >= 0
+          ? (safeTotal > 0 ? Math.min(currentSec, safeTotal) : currentSec)
+          : 0;
+        const pct = safeTotal > 0 ? (safeCurrent / safeTotal) * 100 : 0;
+
+        if (seekEl) {
+          seekEl.value = String(Math.round(pct * 10));
+          seekEl.style.setProperty('--seek-pct', `${pct.toFixed(2)}%`);
+        }
+        if (timeEl) {
+          timeEl.textContent = `${formatVideoTime(safeCurrent)} / ${formatVideoTime(safeTotal)}`;
+        }
+      }
+
+      function toggleFullscreen() {
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+        if (fsEl === wrapper) {
+          if (document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        } else if (wrapper.requestFullscreen) {
+          wrapper.requestFullscreen().catch(() => {});
+        } else if (wrapper.webkitRequestFullscreen) {
+          wrapper.webkitRequestFullscreen();
+        }
+      }
+
+      function syncFsUi() {
+        if (!fsBtn) return;
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+        const isThisFs = fsEl === wrapper;
+        fsBtn.innerHTML = isThisFs ? ICON_FS_EXIT : ICON_FS_ENTER;
+        fsBtn.setAttribute('aria-label', isThisFs ? 'Выйти из полноэкранного режима' : 'Во весь экран');
+        fsBtn.title = isThisFs ? 'Свернуть' : 'Во весь экран';
+      }
+
+      const controller = {
+        wrapper,
+        togglePlay() {
+          activeVideoController = controller;
+          if (!isReady || !player) {
+            pendingPlay = !pendingPlay;
+            return;
+          }
+          try {
+            const state = player.getPlayerState();
+            if (state === window.YT.PlayerState.PLAYING || state === window.YT.PlayerState.BUFFERING) {
+              player.pauseVideo();
+            } else {
+              player.playVideo();
+            }
+          } catch (e) {
+            /* ignore */
+          }
+        },
+        pause() {
+          pendingPlay = false;
+          if (!isReady || !player) return;
+          try {
+            const state = player.getPlayerState();
+            if (state === window.YT.PlayerState.PLAYING || state === window.YT.PlayerState.BUFFERING) {
+              player.pauseVideo();
+            }
+          } catch (e) {
+            /* ignore */
+          }
+        },
+        seekBy(deltaSeconds) {
+          activeVideoController = controller;
+          if (!isReady || !player) return;
+          try {
+            const cur = Number(player.getCurrentTime()) || 0;
+            const dur = Number(player.getDuration()) || durationSec || 0;
+            const next = dur > 0
+              ? Math.max(0, Math.min(dur, cur + deltaSeconds))
+              : Math.max(0, cur + deltaSeconds);
+            player.seekTo(next, true);
+            syncTimelineUi(next, dur);
+          } catch (e) {
+            /* ignore */
+          }
+        }
+      };
+
+      videoControllers.push(controller);
+      if (!activeVideoController) {
+        activeVideoController = controller;
+      }
+
+      /* Блокировка контекстного меню поверх видео */
+      const onContextMenu = (evt) => {
+        evt.preventDefault();
+      };
+      wrapper.addEventListener('contextmenu', onContextMenu);
+
+      /* Прозрачный оверлей: 1 клик = Play/Pause, 2 клика = Fullscreen */
+      if (overlayEl) {
+        overlayEl.addEventListener('click', (evt) => {
+          evt.preventDefault();
+          activeVideoController = controller;
+          if (clickTimer !== null) {
+            window.clearTimeout(clickTimer);
+            clickTimer = null;
+          }
+          clickTimer = window.setTimeout(() => {
+            clickTimer = null;
+            controller.togglePlay();
+          }, 220);
+        });
+
+        overlayEl.addEventListener('dblclick', (evt) => {
+          evt.preventDefault();
+          activeVideoController = controller;
+          if (clickTimer !== null) {
+            window.clearTimeout(clickTimer);
+            clickTimer = null;
+          }
+          toggleFullscreen();
+        });
+      }
+
+      /* Кнопка Play / Pause */
+      if (playBtn) {
+        playBtn.addEventListener('click', () => {
+          controller.togglePlay();
+        });
+      }
+
+      /* Полоса перемотки */
+      if (seekEl) {
+        const startSeek = () => {
+          isSeeking = true;
+          activeVideoController = controller;
+        };
+        const endSeek = () => {
+          isSeeking = false;
+        };
+        seekEl.addEventListener('pointerdown', startSeek);
+        seekEl.addEventListener('mousedown', startSeek);
+        seekEl.addEventListener('touchstart', startSeek, { passive: true });
+        seekEl.addEventListener('pointerup', endSeek);
+        seekEl.addEventListener('blur', endSeek);
+
+        seekEl.addEventListener('input', () => {
+          isSeeking = true;
+          const pct = Math.max(0, Math.min(100, (Number(seekEl.value) || 0) / 10));
+          seekEl.style.setProperty('--seek-pct', `${pct.toFixed(2)}%`);
+          if (durationSec > 0 && timeEl) {
+            const previewSec = (pct / 100) * durationSec;
+            timeEl.textContent = `${formatVideoTime(previewSec)} / ${formatVideoTime(durationSec)}`;
+          }
+        });
+
+        seekEl.addEventListener('change', () => {
+          const pct = Math.max(0, Math.min(100, (Number(seekEl.value) || 0) / 10));
+          if (isReady && player) {
+            const dur = Number(player.getDuration()) || durationSec || 0;
+            if (dur > 0) {
+              const target = (pct / 100) * dur;
+              try {
+                player.seekTo(target, true);
+              } catch (e) {
+                /* ignore */
+              }
+              syncTimelineUi(target, dur);
+            }
+          }
+          isSeeking = false;
+        });
+      }
+
+      /* Кнопка Mute + слайдер громкости */
+      if (muteBtn) {
+        muteBtn.addEventListener('click', () => {
+          activeVideoController = controller;
+          if (!isReady || !player) return;
+          try {
+            if (player.isMuted() || Number(player.getVolume()) === 0) {
+              player.unMute();
+              const restoreVol = lastVolume > 0 ? lastVolume : 100;
+              player.setVolume(restoreVol);
+              syncVolumeUi(false, restoreVol);
+            } else {
+              const curVol = Number(player.getVolume()) || 100;
+              if (curVol > 0) lastVolume = curVol;
+              player.mute();
+              syncVolumeUi(true, 0);
+            }
+          } catch (e) {
+            /* ignore */
+          }
+        });
+      }
+
+      if (volumeEl) {
+        volumeEl.style.setProperty('--vol-pct', '100%');
+        volumeEl.addEventListener('input', () => {
+          activeVideoController = controller;
+          const val = Math.max(0, Math.min(100, Number(volumeEl.value) || 0));
+          if (val > 0) lastVolume = val;
+          syncVolumeUi(val === 0, val);
+          if (!isReady || !player) return;
+          try {
+            if (val === 0) {
+              player.mute();
+            } else {
+              if (player.isMuted()) player.unMute();
+              player.setVolume(val);
+            }
+          } catch (e) {
+            /* ignore */
+          }
+        });
+      }
+
+      /* Выбор скорости воспроизведения */
+      if (speedEl) {
+        speedEl.addEventListener('change', () => {
+          activeVideoController = controller;
+          const rate = Number(speedEl.value) || 1;
+          if (!isReady || !player) return;
+          try {
+            player.setPlaybackRate(rate);
+          } catch (e) {
+            /* ignore */
+          }
+        });
+      }
+
+      /* Кнопка Fullscreen */
+      const canFullscreen = Boolean(wrapper.requestFullscreen || wrapper.webkitRequestFullscreen);
+      if (fsBtn) {
+        if (!canFullscreen) {
+          fsBtn.hidden = true;
+        } else {
+          fsBtn.addEventListener('click', () => {
+            activeVideoController = controller;
+            toggleFullscreen();
+          });
+        }
+      }
+
+      document.addEventListener('fullscreenchange', syncFsUi);
+      document.addEventListener('webkitfullscreenchange', syncFsUi);
+
+      /* Инициализация YouTube IFrame Player */
+      loadYouTubeIframeApi().then((YT) => {
+        if (destroyed || mountGen !== videoMountGeneration || !wrapper.isConnected) {
+          return;
+        }
+
+        try {
+          player = new YT.Player(hostEl.id, {
+            videoId,
+            playerVars: {
+              controls: 0,
+              rel: 0,
+              modestbranding: 1,
+              disablekb: 1,
+              fs: 0,
+              iv_load_policy: 3,
+              playsinline: 1,
+              origin: window.location.origin
+            },
+            events: {
+              onReady(evt) {
+                if (destroyed || mountGen !== videoMountGeneration) return;
+                isReady = true;
+
+                try {
+                  const iframeEl = evt.target.getIframe();
+                  if (iframeEl) {
+                    iframeEl.setAttribute('title', videoTitle);
+                    iframeEl.setAttribute('tabindex', '-1');
+                    iframeEl.style.pointerEvents = 'none';
+                    iframeEl.style.userSelect = 'none';
+                  }
+                } catch (e) {
+                  /* ignore */
+                }
+
+                try {
+                  durationSec = Number(evt.target.getDuration()) || 0;
+                  const initVol = Number(evt.target.getVolume());
+                  if (Number.isFinite(initVol) && initVol > 0) {
+                    lastVolume = initVol;
+                  }
+                  syncVolumeUi(evt.target.isMuted(), Number.isFinite(initVol) ? initVol : 100);
+                  syncTimelineUi(0, durationSec);
+
+                  if (speedEl) {
+                    const selectedRate = Number(speedEl.value) || 1;
+                    if (selectedRate !== 1) {
+                      evt.target.setPlaybackRate(selectedRate);
+                    }
+                  }
+
+                  if (pendingPlay) {
+                    pendingPlay = false;
+                    evt.target.playVideo();
+                  }
+                } catch (e) {
+                  /* ignore */
+                }
+
+                pollInterval = window.setInterval(() => {
+                  if (destroyed || !isReady || !player || isSeeking) return;
+                  try {
+                    const cur = Number(player.getCurrentTime()) || 0;
+                    const dur = Number(player.getDuration()) || durationSec || 0;
+                    if (dur > 0) durationSec = dur;
+                    syncTimelineUi(cur, dur);
+                  } catch (e) {
+                    /* ignore */
+                  }
+                }, 250);
+              },
+              onStateChange(evt) {
+                if (destroyed || mountGen !== videoMountGeneration) return;
+                const state = evt.data;
+
+                if (state === YT.PlayerState.PLAYING) {
+                  setPlayUi(true);
+                  setOverlayVisible(false);
+                  activeVideoController = controller;
+                  videoControllers.forEach((other) => {
+                    if (other !== controller) {
+                      other.pause();
+                    }
+                  });
+                } else if (state === YT.PlayerState.BUFFERING) {
+                  setOverlayVisible(false);
+                } else if (
+                  state === YT.PlayerState.PAUSED ||
+                  state === YT.PlayerState.ENDED ||
+                  state === YT.PlayerState.UNSTARTED ||
+                  state === YT.PlayerState.CUED
+                ) {
+                  setPlayUi(false);
+                  setOverlayVisible(true);
+                  if (state === YT.PlayerState.ENDED && durationSec > 0) {
+                    syncTimelineUi(durationSec, durationSec);
+                  }
+                }
+              }
+            }
+          });
+        } catch (e) {
+          /* ignore */
+        }
+      });
+
+      activeVideoCleanups.push(() => {
+        destroyed = true;
+        if (pollInterval !== null) {
+          window.clearInterval(pollInterval);
+          pollInterval = null;
+        }
+        if (clickTimer !== null) {
+          window.clearTimeout(clickTimer);
+          clickTimer = null;
+        }
+        if (wmTimerId !== null) {
+          window.clearTimeout(wmTimerId);
+          wmTimerId = null;
+        }
+        if (wmObserver) {
+          wmObserver.disconnect();
+          wmObserver = null;
+        }
+        wrapper.removeEventListener('contextmenu', onContextMenu);
+        document.removeEventListener('fullscreenchange', syncFsUi);
+        document.removeEventListener('webkitfullscreenchange', syncFsUi);
+        if (player && typeof player.destroy === 'function') {
+          try {
+            player.destroy();
+          } catch (e) {
+            /* ignore */
+          }
+          player = null;
+        }
+      });
+    });
+  }
+
   function renderYoutubeEmbedHtml(videoId, titleText) {
-    const src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}`;
+    videoPlayerSeq += 1;
+    const hostId = `ytPlayerHost_${videoPlayerSeq}`;
     return `
-      <div class="portal-video-wrap">
-        <iframe
-          src="${src}"
-          title="${escapeHtml(titleText)}"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-          referrerpolicy="strict-origin-when-cross-origin"
-          allowfullscreen
-          loading="lazy"
-        ></iframe>
+      <div class="portal-video-wrap is-paused" data-yt-id="${escapeHtml(videoId)}" data-yt-title="${escapeHtml(titleText)}">
+        <div class="portal-video-stage">
+          <div id="${hostId}" class="portal-video-iframe-host"></div>
+          <div class="portal-video-overlay" role="button" tabindex="0" aria-label="Воспроизвести или поставить на паузу">
+            <span class="portal-video-center-play" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5v14l11-7z"/>
+              </svg>
+            </span>
+          </div>
+        </div>
+        <div class="portal-video-controls" role="group" aria-label="Управление видео">
+          <button type="button" class="portal-vc-btn portal-vc-play-btn js-vc-play" aria-label="Воспроизвести" title="Воспроизвести (Пробел)">
+            ${ICON_PLAY}
+          </button>
+          <div class="portal-vc-timeline">
+            <input type="range" class="portal-vc-seek js-vc-seek" min="0" max="1000" step="1" value="0" aria-label="Позиция воспроизведения">
+            <span class="portal-vc-time js-vc-time">00:00 / 00:00</span>
+          </div>
+          <div class="portal-vc-volume-group">
+            <button type="button" class="portal-vc-btn js-vc-mute" aria-label="Выключить звук" title="Выключить звук">
+              ${ICON_VOL_ON}
+            </button>
+            <input type="range" class="portal-vc-volume js-vc-volume" min="0" max="100" step="1" value="100" aria-label="Громкость">
+          </div>
+          <select class="portal-vc-speed js-vc-speed" aria-label="Скорость воспроизведения" title="Скорость воспроизведения">
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+          </select>
+          <button type="button" class="portal-vc-btn js-vc-fs" aria-label="Во весь экран" title="Во весь экран">
+            ${ICON_FS_ENTER}
+          </button>
+        </div>
       </div>
     `;
   }
@@ -416,16 +1122,7 @@
 
     let videoSection = '';
     if (ytId) {
-      videoSection = `
-        ${renderYoutubeEmbedHtml(ytId, 'Видеоразбор от Артема')}
-        ${cleanLink ? `
-          <div class="portal-review-video-actions">
-            <a href="${escapeHtml(cleanLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost portal-btn-compact">
-              Открыть видеоразбор на YouTube
-            </a>
-          </div>
-        ` : ''}
-      `;
+      videoSection = renderYoutubeEmbedHtml(ytId, 'Видеоразбор от Артема');
     } else if (cleanLink) {
       videoSection = `
         <div class="portal-review-video-actions">
@@ -580,12 +1277,49 @@
   }
 
   function renderModuleDetail(mod) {
+    cleanupActiveVideos();
+
     if (!mod) {
       moduleDetailHost.innerHTML = `
         <div class="portal-card portal-detail-placeholder">
           <p class="portal-muted">Выберите модуль в списке, чтобы посмотреть видеоразбор и задание.</p>
         </div>
       `;
+      return;
+    }
+
+    if (!mod.is_open) {
+      const blockNum = Number(mod.block_num) || 0;
+      const modNumLabel = blockNum > 0
+        ? `Блок ${blockNum} · Модуль ${mod.order_num || 1}`
+        : `Модуль ${mod.order_num || 1}`;
+      moduleDetailHost.innerHTML = `
+        <div class="portal-detail-stack">
+          <button type="button" id="mobileBackBtn" class="portal-mobile-back">
+            &larr; К списку модулей
+          </button>
+
+          <div class="portal-card portal-locked-card" role="status">
+            <div class="portal-locked-icon" aria-hidden="true">
+              ${ICON_LOCK_LG}
+            </div>
+            <div class="portal-detail-badges portal-locked-badges">
+              <span class="portal-module-num">${escapeHtml(modNumLabel)}</span>
+              ${mod.expected_type ? `<span class="portal-type-badge">${escapeHtml(mod.expected_type)}</span>` : ''}
+              <span class="portal-status-badge is-locked">${ICON_LOCK}<span>Закрыт</span></span>
+            </div>
+            <h2 class="portal-detail-title">${escapeHtml(mod.title || 'Без названия')}</h2>
+            <p class="portal-muted portal-locked-desc">Этот модуль откроется по расписанию потока.</p>
+          </div>
+        </div>
+      `;
+
+      const mobileBackBtn = document.getElementById('mobileBackBtn');
+      if (mobileBackBtn) {
+        mobileBackBtn.addEventListener('click', () => {
+          modulesNavList.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
       return;
     }
 
@@ -725,6 +1459,7 @@
 
     bindModuleDetailEvents(mod);
     renderPendingFilesList();
+    mountLockedVideoPlayers(moduleDetailHost, currentData && currentData.participant);
   }
 
   function showFormError(message) {
@@ -1088,12 +1823,14 @@
   function renderMaterials(materials) {
     const items = Array.isArray(materials) ? materials : [];
     if (!items.length) {
+      if (materialsAccessNote) materialsAccessNote.hidden = true;
       materialsEmpty.hidden = false;
       materialsGrid.hidden = true;
       materialsGrid.innerHTML = '';
       return;
     }
 
+    if (materialsAccessNote) materialsAccessNote.hidden = false;
     materialsEmpty.hidden = true;
     materialsGrid.hidden = false;
 
@@ -1136,7 +1873,10 @@
     if (isUploading) return;
     activeModuleId = moduleId;
     const modules = Array.isArray(currentData && currentData.modules) ? currentData.modules : [];
-    const mod = modules.find((m) => m.id === activeModuleId) || modules[0] || null;
+    const mod = modules.find((m) => m.id === activeModuleId)
+      || modules.find((m) => Boolean(m.is_open))
+      || modules[0]
+      || null;
     if (mod) {
       activeModuleId = mod.id;
     }
@@ -1164,7 +1904,8 @@
     if (sortedModules.length) {
       const exists = sortedModules.some((m) => m.id === activeModuleId);
       if (!exists) {
-        activeModuleId = sortedModules[0].id;
+        const firstOpen = sortedModules.find((m) => Boolean(m.is_open));
+        activeModuleId = firstOpen ? firstOpen.id : sortedModules[0].id;
       }
       selectModule(activeModuleId, { scrollToDetail: false });
     } else {
@@ -1200,6 +1941,7 @@
       }
 
       if (resp.status === 403 || resp.status === 401) {
+        cleanupActiveVideos();
         clearStoredToken();
         currentToken = '';
         currentData = null;
@@ -1243,6 +1985,7 @@
 
   logoutBtn.addEventListener('click', () => {
     if (isUploading) return;
+    cleanupActiveVideos();
     clearStoredToken();
     currentToken = '';
     currentData = null;
@@ -1280,6 +2023,45 @@
       selectModule(modId, { scrollToDetail: true });
     } else if (modId && window.innerWidth < 960) {
       moduleDetailHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  /* Горячие клавиши видеоплеера (Space, ArrowLeft, ArrowRight) вне полей ввода */
+  document.addEventListener('keydown', (evt) => {
+    if (portalSection.hidden || activeTab !== 'program' || !activeVideoController) return;
+    if (evt.ctrlKey || evt.metaKey || evt.altKey) return;
+
+    const target = evt.target;
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+        return;
+      }
+      if (tag === 'INPUT') {
+        const inputType = String(target.getAttribute('type') || 'text').toLowerCase();
+        if (inputType !== 'range') {
+          return;
+        }
+      }
+    }
+
+    const isSpace = evt.code === 'Space' || evt.key === ' ';
+    if (isSpace) {
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'BUTTON' || target.tagName === 'A') &&
+        !target.closest('.portal-video-wrap')
+      ) {
+        return;
+      }
+      evt.preventDefault();
+      activeVideoController.togglePlay();
+    } else if (evt.key === 'ArrowLeft') {
+      evt.preventDefault();
+      activeVideoController.seekBy(-5);
+    } else if (evt.key === 'ArrowRight') {
+      evt.preventDefault();
+      activeVideoController.seekBy(5);
     }
   });
 

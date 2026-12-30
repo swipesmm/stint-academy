@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#F5F5F7">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/main.css">
-  <link rel="stylesheet" href="css/admin.css?v=20261229">
+  <link rel="stylesheet" href="css/admin.css?v=20261230-3">
 </head>
 <body class="admin-body">
 
@@ -86,8 +86,34 @@
     <section id="dashboardSection" class="admin-section admin-dashboard" hidden>
       <div class="container admin-stack">
 
-        <!-- 4 KPI-карточки -->
-        <div class="admin-kpi-grid">
+        <!-- Переключатель режимов: Бизнес / Обучение -->
+        <div class="admin-mode-bar">
+          <div class="admin-mode-switcher" role="tablist" aria-label="Режим панели управления">
+            <button
+              type="button"
+              class="admin-mode-btn is-active"
+              data-mode="business"
+              role="tab"
+              aria-selected="true"
+              id="modeBtnBusiness"
+            >
+              Бизнес
+            </button>
+            <button
+              type="button"
+              class="admin-mode-btn"
+              data-mode="lms"
+              role="tab"
+              aria-selected="false"
+              id="modeBtnLms"
+            >
+              Обучение <span id="modePendingBadge" class="admin-mode-badge" hidden>0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 KPI-карточки (режим Бизнес) -->
+        <div id="businessKpiGrid" class="admin-kpi-grid">
           <div class="admin-card admin-kpi-card">
             <span class="admin-kpi-label">Всего заявок</span>
             <div id="kpiTotalLeads" class="admin-kpi-value">0</div>
@@ -113,12 +139,29 @@
           </div>
         </div>
 
+        <!-- Компактная сводка (режим Обучение) -->
+        <div id="lmsSummaryBar" class="admin-lms-summary" hidden>
+          <div class="admin-lms-stat">
+            <span class="admin-lms-stat-label">Активных учеников</span>
+            <strong id="lmsKpiActiveStudents" class="admin-lms-stat-value">0</strong>
+          </div>
+          <div class="admin-lms-stat is-accent">
+            <span class="admin-lms-stat-label">ДЗ на проверке</span>
+            <strong id="lmsKpiPendingHw" class="admin-lms-stat-value">0</strong>
+          </div>
+          <div class="admin-lms-stat">
+            <span class="admin-lms-stat-label">Открытых модулей</span>
+            <strong id="lmsKpiOpenModules" class="admin-lms-stat-value">0 / 0</strong>
+          </div>
+        </div>
+
         <!-- Переключатель вкладок -->
         <div class="admin-tabs-bar" role="tablist" aria-label="Разделы панели управления">
           <button
             type="button"
             class="admin-tab-pill is-active"
             data-tab="leads"
+            data-mode="business"
             role="tab"
             aria-selected="true"
             id="tabBtnLeads"
@@ -129,6 +172,7 @@
             type="button"
             class="admin-tab-pill"
             data-tab="coaching"
+            data-mode="business"
             role="tab"
             aria-selected="false"
             id="tabBtnCoaching"
@@ -139,6 +183,7 @@
             type="button"
             class="admin-tab-pill"
             data-tab="promos"
+            data-mode="business"
             role="tab"
             aria-selected="false"
             id="tabBtnPromos"
@@ -149,6 +194,7 @@
             type="button"
             class="admin-tab-pill"
             data-tab="partners"
+            data-mode="business"
             role="tab"
             aria-selected="false"
             id="tabBtnPartners"
@@ -159,19 +205,35 @@
             type="button"
             class="admin-tab-pill"
             data-tab="participants"
+            data-mode="lms"
             role="tab"
             aria-selected="false"
             id="tabBtnParticipants"
+            hidden
           >
             Участники <span id="tabCountParticipants" class="admin-tab-count">0</span>
           </button>
           <button
             type="button"
             class="admin-tab-pill"
+            data-tab="homeworks"
+            data-mode="lms"
+            role="tab"
+            aria-selected="false"
+            id="tabBtnHomeworks"
+            hidden
+          >
+            Проверка ДЗ <span id="tabCountHomeworks" class="admin-tab-count">0</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab-pill"
             data-tab="modules"
+            data-mode="lms"
             role="tab"
             aria-selected="false"
             id="tabBtnModules"
+            hidden
           >
             Модули <span id="tabCountModules" class="admin-tab-count">0</span>
           </button>
@@ -179,11 +241,25 @@
             type="button"
             class="admin-tab-pill"
             data-tab="materials"
+            data-mode="lms"
             role="tab"
             aria-selected="false"
             id="tabBtnMaterials"
+            hidden
           >
             Материалы <span id="tabCountMaterials" class="admin-tab-count">0</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab-pill"
+            data-tab="leaderboard"
+            data-mode="lms"
+            role="tab"
+            aria-selected="false"
+            id="tabBtnLeaderboard"
+            hidden
+          >
+            Лидерборд <span id="tabCountLeaderboard" class="admin-tab-count">0</span>
           </button>
         </div>
 
@@ -481,6 +557,57 @@
           </div>
         </div>
 
+        <!-- Вкладка: Проверка ДЗ -->
+        <div id="tabPanelHomeworks" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnHomeworks" hidden>
+          <div class="admin-card admin-panel-card">
+            <div class="admin-filters-toolbar">
+              <div class="admin-search-row">
+                <div class="admin-search-wrap">
+                  <label for="hwSearchInput" class="sr-only">Поиск по домашним заданиям</label>
+                  <input
+                    type="search"
+                    id="hwSearchInput"
+                    class="input admin-input-compact"
+                    placeholder="Поиск: имя ученика, @telegram, модуль, комментарий"
+                    autocomplete="off"
+                  >
+                </div>
+
+                <div class="admin-select-wrap admin-hw-module-select-wrap">
+                  <label for="hwModuleFilter" class="sr-only">Фильтр по модулю</label>
+                  <select id="hwModuleFilter" class="input admin-input-compact admin-select-input">
+                    <option value="all">Все модули</option>
+                  </select>
+                </div>
+
+                <button type="button" id="hwRefreshBtn" class="btn btn-ghost admin-btn-compact">
+                  Обновить ДЗ
+                </button>
+              </div>
+
+              <div id="hwStatusPills" class="admin-status-pills" role="group" aria-label="Фильтр ДЗ по статусу"></div>
+            </div>
+
+            <div id="hwLoading" class="admin-hw-state-box" role="status" aria-live="polite" hidden>
+              <div class="admin-spinner" aria-hidden="true"></div>
+              <p class="admin-loading-text">Загружаем домашние задания...</p>
+            </div>
+
+            <div id="hwError" class="admin-hw-error-box" role="alert" hidden>
+              <p id="hwErrorText" class="admin-hw-error-text">Не удалось загрузить домашние задания.</p>
+              <button type="button" id="hwRetryBtn" class="btn btn-ghost admin-btn-compact">
+                Повторить
+              </button>
+            </div>
+
+            <div id="hwSubmissionsList" class="admin-hw-list"></div>
+
+            <div id="hwEmpty" class="admin-empty" hidden>
+              Домашних заданий по выбранным фильтрам не найдено.
+            </div>
+          </div>
+        </div>
+
         <!-- Вкладка: Модули -->
         <div id="tabPanelModules" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnModules" hidden>
           <div class="admin-stack">
@@ -658,6 +785,23 @@
                       placeholder="База сетапов, шаблон MoTeC или эталонные логи Артема..."
                     ></textarea>
                   </div>
+                  <div class="admin-field admin-field-full">
+                    <span class="admin-field-label">Доступ по тарифам</span>
+                    <div id="materialPlansGroup" class="admin-plan-checkboxes">
+                      <label class="admin-plan-checkbox-pill">
+                        <input type="checkbox" class="admin-checkbox js-material-plan" value="base" checked>
+                        <span>Базовый</span>
+                      </label>
+                      <label class="admin-plan-checkbox-pill">
+                        <input type="checkbox" class="admin-checkbox js-material-plan" value="setups" checked>
+                        <span>Сетапы +</span>
+                      </label>
+                      <label class="admin-plan-checkbox-pill">
+                        <input type="checkbox" class="admin-checkbox js-material-plan" value="engineer" checked>
+                        <span>Личный инженер</span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="admin-form-footer">
@@ -685,6 +829,7 @@
                       <th>№</th>
                       <th>Материал</th>
                       <th>Ссылка</th>
+                      <th>Тарифы</th>
                       <th>Статус</th>
                       <th>Управление</th>
                     </tr>
@@ -695,6 +840,93 @@
 
               <div id="materialsEmpty" class="admin-empty" hidden>
                 Материалов пока нет. Добавьте базу сетапов, шаблон MoTeC или эталонные логи Артема в форме выше.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка: Лидерборд -->
+        <div id="tabPanelLeaderboard" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnLeaderboard" hidden>
+          <div class="admin-stack">
+            <div class="admin-card admin-form-card">
+              <div class="admin-card-head">
+                <h2 id="leaderboardFormTitle" class="h-display h3">ДОБАВИТЬ ПИЛОТА В ЛИДЕРБОРД</h2>
+              </div>
+              <form id="leaderboardForm" class="admin-leaderboard-form" novalidate>
+                <input type="hidden" id="leaderboardOriginalNameInput" value="">
+                <div class="admin-field">
+                  <label for="leaderboardNameInput" class="admin-field-label">Имя пилота (или участника)</label>
+                  <input
+                    type="text"
+                    id="leaderboardNameInput"
+                    class="input admin-input-compact"
+                    list="leaderboardParticipantsList"
+                    placeholder="Введите имя или выберите участника"
+                    autocomplete="off"
+                    required
+                  >
+                  <datalist id="leaderboardParticipantsList"></datalist>
+                </div>
+                <div class="admin-field admin-field-lb-points">
+                  <label for="leaderboardPointsInput" class="admin-field-label">Очки</label>
+                  <input
+                    type="number"
+                    id="leaderboardPointsInput"
+                    class="input admin-input-compact"
+                    placeholder="0"
+                    value="0"
+                    step="1"
+                    required
+                  >
+                </div>
+                <div class="admin-field admin-field-lb-actions">
+                  <button type="submit" id="leaderboardSubmitBtn" class="btn btn-primary admin-btn-create">
+                    <span id="leaderboardSubmitLabel">Сохранить</span>
+                    <span class="btn-circle" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                        <path d="M5 13l4 4L19 7"/>
+                      </svg>
+                    </span>
+                  </button>
+                  <button type="button" id="leaderboardCancelBtn" class="btn btn-ghost admin-btn-compact">
+                    Отмена
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-card admin-panel-card">
+              <div id="leaderboardSearchBar" class="admin-filters-toolbar" hidden>
+                <div class="admin-search-row">
+                  <div class="admin-search-wrap">
+                    <label for="leaderboardSearchInput" class="sr-only">Поиск по имени в лидерборде</label>
+                    <input
+                      type="search"
+                      id="leaderboardSearchInput"
+                      class="input admin-input-compact"
+                      placeholder="Поиск пилота по имени или @telegram..."
+                      autocomplete="off"
+                    >
+                  </div>
+                </div>
+              </div>
+
+              <div id="leaderboardTableWrap" class="admin-table-wrap">
+                <table class="admin-table admin-leaderboard-table">
+                  <thead>
+                    <tr>
+                      <th>Место</th>
+                      <th>Пилот</th>
+                      <th>Очки</th>
+                      <th>Управление</th>
+                    </tr>
+                  </thead>
+                  <tbody id="leaderboardTableBody"></tbody>
+                </table>
+              </div>
+
+              <div id="leaderboardEmpty" class="admin-empty" hidden>
+                В лидерборде пока нет записей. Добавьте пилота в форме выше или начислите баллы при проверке ДЗ.
               </div>
             </div>
           </div>
@@ -718,6 +950,6 @@
   <!-- Контейнер toast-уведомлений -->
   <div id="toastContainer" class="admin-toast-container" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="js/admin.js?v=20261229"></script>
+  <script src="js/admin.js?v=20261230-3"></script>
 </body>
 </html>

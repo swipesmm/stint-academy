@@ -468,6 +468,30 @@
   box-shadow: 0 0 0 2px rgba(0, 102, 255, 0.14);
 }
 
+.portal-module-btn.is-locked {
+  opacity: 0.68;
+  background: var(--bg-surface);
+  border-style: dashed;
+}
+
+.portal-module-btn.is-locked:hover {
+  opacity: 0.86;
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+}
+
+.portal-module-btn.is-locked.is-active {
+  opacity: 1;
+  background: var(--bg-card);
+  border-style: solid;
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.08);
+}
+
+.portal-module-btn.is-locked .portal-module-btn-title {
+  color: var(--text-muted);
+}
+
 .portal-module-btn-top {
   display: flex;
   align-items: center;
@@ -547,6 +571,16 @@
   border: 1px solid rgba(22, 163, 74, 0.28);
 }
 
+.portal-status-badge.is-locked {
+  background: var(--bg-surface);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+}
+
+.portal-status-badge.is-locked svg {
+  flex-shrink: 0;
+}
+
 /* Правая колонка: детали модуля */
 .portal-detail-stack {
   display: flex;
@@ -596,23 +630,321 @@
   word-break: break-word;
 }
 
-/* Видеоплеер YouTube 16:9 */
+/* Карточка закрытого модуля */
+.portal-locked-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 44px 28px;
+}
+
+.portal-locked-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+}
+
+.portal-locked-badges {
+  justify-content: center;
+}
+
+.portal-locked-desc {
+  max-width: 440px;
+}
+
+/* Видеоплеер YouTube 16:9 (кастомный защищённый плеер) */
 .portal-video-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  aspect-ratio: 16 / 9;
   border-radius: var(--radius-sm);
   overflow: hidden;
   background: #111318;
   border: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.portal-video-wrap iframe {
+.portal-video-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0c0e12;
+  overflow: hidden;
+}
+
+.portal-video-iframe-host,
+.portal-video-stage iframe {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.portal-video-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 0.2s ease, backdrop-filter 0.2s ease;
+}
+
+.portal-video-wrap.is-paused .portal-video-overlay {
+  background: rgba(17, 19, 24, 0.62);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.portal-video-center-play {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(135deg, #1D94EE 0%, #1870E6 100%);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 28px rgba(24, 112, 230, 0.42);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.portal-video-center-play svg {
+  margin-left: 3px;
+}
+
+.portal-video-wrap.is-paused .portal-video-center-play {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.portal-video-wrap.is-paused .portal-video-overlay:hover .portal-video-center-play {
+  transform: scale(1.06);
+  box-shadow: 0 14px 34px rgba(29, 148, 238, 0.55);
+}
+
+.portal-video-wrap:fullscreen,
+.portal-video-wrap:-webkit-full-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border: 0;
+  background: #000000;
+}
+
+.portal-video-wrap:fullscreen .portal-video-stage,
+.portal-video-wrap:-webkit-full-screen .portal-video-stage {
+  flex: 1 1 auto;
+  aspect-ratio: auto;
+  min-height: 0;
+  width: 100%;
+}
+
+.portal-video-watermark {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: clamp(12px, 1.5vw, 15px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.28);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+  max-width: 86%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: top 1.1s ease-in-out, left 1.1s ease-in-out;
+}
+
+/* Панель управления видеоплеера */
+.portal-video-controls {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: #2B2B2B;
+  color: #FFFFFF;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.portal-vc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #FFFFFF;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.portal-vc-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.portal-vc-btn:focus-visible {
+  outline: 2px solid #1D94EE;
+  outline-offset: 1px;
+}
+
+.portal-vc-play-btn {
+  background: linear-gradient(135deg, #1D94EE 0%, #1870E6 100%);
+  color: #FFFFFF;
+}
+
+.portal-vc-play-btn:hover {
+  background: linear-gradient(135deg, #2ca0f7 0%, #1D94EE 100%);
+}
+
+.portal-vc-timeline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.portal-vc-seek,
+.portal-vc-volume {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  outline: none;
+}
+
+.portal-vc-seek {
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 6px;
+  background: linear-gradient(
+    90deg,
+    #1D94EE 0%,
+    #1870E6 var(--seek-pct, 0%),
+    rgba(255, 255, 255, 0.22) var(--seek-pct, 0%)
+  );
+}
+
+.portal-vc-volume {
+  width: 64px;
+  height: 5px;
+  background: linear-gradient(
+    90deg,
+    #1D94EE 0%,
+    #1870E6 var(--vol-pct, 100%),
+    rgba(255, 255, 255, 0.22) var(--vol-pct, 100%)
+  );
+}
+
+.portal-vc-seek::-webkit-slider-thumb,
+.portal-vc-volume::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2px solid #1D94EE;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+
+.portal-vc-seek::-webkit-slider-thumb:hover,
+.portal-vc-volume::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.portal-vc-seek::-moz-range-thumb,
+.portal-vc-volume::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2px solid #1D94EE;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+
+.portal-vc-seek:focus-visible,
+.portal-vc-volume:focus-visible {
+  box-shadow: 0 0 0 2px rgba(29, 148, 238, 0.45);
+}
+
+.portal-vc-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.portal-vc-volume-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.portal-vc-speed {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  text-align: center;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.portal-vc-speed:hover,
+.portal-vc-speed:focus-visible {
+  border-color: #1D94EE;
+  background: rgba(29, 148, 238, 0.22);
+  outline: none;
+}
+
+.portal-vc-speed option {
+  background: #2B2B2B;
+  color: #FFFFFF;
 }
 
 /* Блок описания задания */
@@ -1000,6 +1332,21 @@
 }
 
 /* Вкладка "Материалы" */
+.portal-materials-note {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.portal-materials-note[hidden] {
+  display: none !important;
+}
+
 .portal-materials-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -1143,5 +1490,34 @@
 
   .portal-file-actions {
     justify-content: flex-end;
+  }
+
+  .portal-video-controls {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .portal-vc-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .portal-vc-volume {
+    display: none;
+  }
+
+  .portal-vc-time {
+    font-size: 11px;
+  }
+
+  .portal-vc-speed {
+    height: 26px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .portal-video-center-play {
+    width: 54px;
+    height: 54px;
   }
 }
