@@ -20,13 +20,6 @@
     "round": true
   },
   {
-    "name": "SITNIKA",
-    "logo": "assets/partners/sitnika.webp",
-    "url": "https://www.twitch.tv/sitnika",
-    "backdrop": "dark",
-    "round": true
-  },
-  {
     "name": "KORNEV",
     "logo": "assets/partners/KORNEV.webp",
     "url": "https://www.twitch.tv/evgenykornev",
